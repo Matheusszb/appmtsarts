@@ -17,6 +17,10 @@ npm.cmd run dev
 
 Aplicação: http://127.0.0.1:5173. Sem `.env.local`, pode-se revisar a interface sem acesso a dados. Não existe senha de demonstração nem cadastro público.
 
+O uso inicial é pessoal, com o proprietário como administrador. A entrada está em `/login` (também acessível por `/admin`). Na versão publicada, o painel sempre exige login; sem configuração do Supabase, a tela de entrada continua visível e não permite acessar dados. A revisão sem banco fica disponível apenas no servidor de desenvolvimento.
+
+Na entrada, **Continuar conectado** fica marcado por padrão. A escolha é lembrada: marcado, a sessão pode ser recuperada ao reabrir o navegador; desmarcado, fica somente na aba atual. O botão Sair remove a sessão dos dois armazenamentos. A continuidade depende da validade da sessão no Supabase e das configurações do navegador. Não há criação pública de contas; a conta do proprietário deve ser criada e vinculada pelo procedimento abaixo.
+
 ```dotenv
 VITE_SUPABASE_URL=https://SEU_PROJETO.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=SUA_CHAVE_PUBLICA

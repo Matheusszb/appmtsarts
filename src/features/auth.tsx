@@ -11,6 +11,10 @@ import { Input } from "@/components/ui/input";
 import { Field, FieldLabel, FieldGroup } from "@/components/ui/field";
 import { db } from "@/lib/supabase";
 import { toast } from "sonner";
+import {
+  getRememberPreference,
+  setRememberPreference,
+} from "@/lib/session-storage";
 export function MfaChallenge() {
   const [code, setCode] = useState(""),
     [busy, setBusy] = useState(false),
@@ -86,7 +90,7 @@ export function MfaChallenge() {
 export function Auth() {
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
-    [remember, setRemember] = useState(true),
+    [remember, setRemember] = useState(getRememberPreference),
     [show, setShow] = useState(false),
     [recover, setRecover] = useState(false),
     [busy, setBusy] = useState(false),
@@ -110,26 +114,26 @@ export function Auth() {
             Toda a sua operação, no mesmo lugar.
           </p>
         </div>
-        <small>Uma plataforma exclusiva da MTS ARTS.</small>
+        <small>Seu aplicativo de gestão. Seu acesso privado.</small>
       </section>
       <section className="auth-form">
         <div>
           <span className="private-label">
-            <ShieldCheck /> Ambiente privado
+            <ShieldCheck /> Acesso do administrador
           </span>
           <h2>
             {factor
               ? "Verificação em duas etapas"
               : recover
                 ? "Recupere seu acesso."
-                : "Bom ter você por aqui."}
+                : "Entre no seu painel."}
           </h2>
           <p>
             {factor
               ? "Informe o código do seu aplicativo autenticador."
               : recover
                 ? "Enviaremos um link seguro para seu e-mail."
-                : "Entre para cuidar do próximo capítulo da sua empresa."}
+                : "Acesse seus clientes, projetos e finanças da MTS ARTS."}
           </p>
           <form
             onSubmit={async (e) => {
@@ -157,7 +161,7 @@ export function Auth() {
                   );
                   return;
                 }
-                localStorage.setItem("mts-remember", String(remember));
+                setRememberPreference(remember);
                 const { error } = await db().auth.signInWithPassword({
                   email,
                   password,
@@ -256,7 +260,11 @@ export function Auth() {
                   <input
                     type="checkbox"
                     checked={remember}
-                    onChange={(e) => setRemember(e.target.checked)}
+                    aria-describedby="remember-description"
+                    onChange={(e) => {
+                      setRemember(e.target.checked);
+                      setRememberPreference(e.target.checked);
+                    }}
                   />
                   Continuar conectado
                 </label>
@@ -264,6 +272,13 @@ export function Auth() {
                   Esqueci minha senha
                 </button>
               </div>
+            )}
+            {!recover && !factor && (
+              <p id="remember-description" className="remember-description">
+                {remember
+                  ? "Mantenha o acesso neste dispositivo, mesmo depois de fechar o navegador."
+                  : "O acesso ficará salvo somente nesta aba."}
+              </p>
             )}
             {error && (
               <p role="alert" className="form-error">
@@ -280,7 +295,7 @@ export function Auth() {
                 ? "Verificar"
                 : recover
                   ? "Enviar link de recuperação"
-                  : "Entrar no MTS Control"}
+                  : "Entrar no painel"}
             </Button>
             {recover && (
               <Button
@@ -295,7 +310,7 @@ export function Auth() {
           <div className="auth-help">
             <ShieldCheck />
             <span>
-              Acesso exclusivo para pessoas autorizadas.
+              Painel privado de administração da MTS ARTS.
               <br />
               Não há cadastro público.
             </span>

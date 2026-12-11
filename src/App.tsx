@@ -1,5 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Link,
+  useLocation,
+  Navigate,
+} from "react-router-dom";
 import { Toaster } from "sonner";
 import { WorkspaceProvider } from "@/hooks/workspace-provider";
 import { useWorkspace } from "@/hooks/use-workspace";
@@ -46,6 +53,7 @@ const PublicProposal = lazy(() =>
   })),
 );
 function Application() {
+  const { pathname } = useLocation();
   const { session, authLoading, membership, loading, error } = useWorkspace(),
     [assurance, setAssurance] = useState<{
       userId: string;
@@ -83,7 +91,13 @@ function Application() {
         <p>Preparando seu workspace…</p>
       </div>
     );
-  if (configured && !session) return <Auth />;
+  if (
+    !session &&
+    (configured ||
+      import.meta.env.PROD ||
+      ["/login", "/admin"].includes(pathname))
+  )
+    return <Auth />;
   if (aal === "mfa") return <MfaChallenge />;
   if (session && !membership && !loading)
     return (
@@ -107,6 +121,8 @@ function Application() {
     <AppShell>
       <Suspense fallback={<Loading />}>
         <Routes>
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          <Route path="/admin" element={<Navigate to="/" replace />} />
           <Route
             path="/"
             element={

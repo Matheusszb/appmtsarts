@@ -1756,6 +1756,13 @@ tr:hover td {
   height: 42px;
   margin-top: 20px;
 }
+.remember-description {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+  margin-top: -8px;
+  max-width: 340px;
+}
 .auth-help {
   border-top: 1px solid var(--border);
   margin-top: 32px;
