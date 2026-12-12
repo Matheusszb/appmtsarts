@@ -63,7 +63,7 @@ Deno.serve(async (req: Request) => {
               // Recheck immediately before sending: paying or pausing invalidates a queued reminder.
               const notification = await service
                 .from("notifications")
-                .select("source_id")
+                .select("source_id,deleted_at")
                 .eq("id", delivery.notification_id)
                 .eq("organization_id", delivery.organization_id)
                 .single();
@@ -77,6 +77,7 @@ Deno.serve(async (req: Request) => {
               if (account.error) throw account.error;
               const a = account.data;
               let cancelled =
+                notification.data.deleted_at ||
                 a.deleted_at ||
                 a.status === "Cancelado" ||
                 a.paid_cents >= a.amount_cents;
@@ -163,7 +164,7 @@ Deno.serve(async (req: Request) => {
     const access = await caller.rpc("can_manage_billing", { p_org: org });
     if (access.error || !access.data)
       return json({ error: "Acesso negado" }, 403);
-    const publicKey = configure(),
+    const publicKey = body.action === "unsubscribe" ? null : configure(),
       service = admin();
     if (body.action === "config") return json({ publicKey });
     if (body.action === "subscribe") {

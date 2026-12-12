@@ -651,6 +651,7 @@
   border-top: 0;
   margin: 0;
 }
+.b-month-filters input[type="month"],
 .b-heading input[type="month"] {
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -983,5 +984,96 @@
   .billing-app * {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+.b-month-nav,
+.b-profit {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.b-month-nav {
+  margin-bottom: 20px;
+}
+.b-profit {
+  font-size: 13px;
+  background: var(--muted);
+  border-radius: 7px;
+  padding: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.b-message .b-field textarea {
+  min-height: min(19rem, 48dvh);
+  line-height: 1.55;
+}
+.b-table td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.b-table td:last-child {
+  max-width: none;
+  overflow: visible;
+}
+.b-table th:last-child {
+  text-align: right;
+}
+.b-table td {
+  font-size: 13px;
+}
+.b-table .b-row-actions {
+  align-items: center;
+}
+.b-month-filters input[type="month"] {
+  margin-left: 0;
+  max-width: 196px;
+}
+.b-heading-actions:empty {
+  display: none;
+}
+@media (max-width: 850px) {
+  .b-month-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+  .b-month-filters input,
+  .b-month-filters select {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+    font-size: 12px;
+  }
+  .b-month-filters input:not([type="month"]) {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .b-month-nav .b-tabs button {
+    min-height: 44px;
+    font-size: 12px;
+    white-space: normal;
+  }
+  .b-month-nav > button {
+    width: 100%;
+    min-height: 44px;
+  }
+  .b-table-mobile td {
+    max-width: none;
+    font-size: 12px;
+  }
+  .b-table-mobile td:first-child {
+    min-width: 0;
+  }
+  .b-table-mobile .b-row-actions button {
+    flex: 1 0 auto;
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .b-table-mobile .b-row-actions button[aria-label] {
+    flex: 0 0 44px;
+  }
+  .b-table-mobile .b-row-actions:has(button:nth-child(5)) {
+    gap: 3px;
   }
 }

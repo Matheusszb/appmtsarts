@@ -23,6 +23,39 @@ type InstallPrompt = Event & {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: string }>;
 };
+async function invokePush(body: Record<string, unknown>) {
+  const { data, error } = await db().functions.invoke("billing-push", { body });
+  if (error) {
+    const response = error.context;
+    if (!(response instanceof Response)) {
+      throw new Error(
+        "Falha ao conectar ao serviço de notificações. Verifique a internet, a publicação de billing-push e a origem permitida no Supabase.",
+      );
+    }
+    const payload = await response.json().catch(() => null);
+    if (response.status === 404 || payload?.code === "NOT_FOUND")
+      throw new Error(
+        "A função billing-push não foi encontrada. Publique a função no projeto Supabase deste app para ativar as notificações.",
+      );
+    if (response.status === 401)
+      throw new Error(
+        "Sessão inválida. Entre novamente para ativar as notificações.",
+      );
+    if (response.status === 403)
+      throw new Error(
+        "Acesso negado. Verifique o perfil financeiro, a autenticação em duas etapas e a origem permitida no Supabase.",
+      );
+    throw new Error(
+      typeof payload?.error === "string"
+        ? payload.error
+        : "Serviço de notificações indisponível (HTTP " +
+            response.status +
+            ").",
+    );
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
 export function NotificationPreferences() {
   const { membership } = useWorkspace();
   const [prefs, setPrefs] = useState<Settings>(defaults),
@@ -87,68 +120,70 @@ export function NotificationPreferences() {
             "Permita notificações nas configurações do navegador para ativar este aparelho.",
           );
       }
-      const registration = await navigator.serviceWorker.register("/sw.js");
-      await navigator.serviceWorker.ready;
+      const org = { organization_id: membership.organization_id };
+      const config =
+        action === "enable"
+          ? await invokePush({ ...org, action: "config" })
+          : null;
+      await navigator.serviceWorker.register("/sw.js");
+      const registration = await navigator.serviceWorker.ready;
+      const current = await registration.pushManager.getSubscription();
       if (action === "enable") {
-        const config = await db().functions.invoke("billing-push", {
-          body: {
-            action: "config",
-            organization_id: membership.organization_id,
-          },
-        });
-        if (config.error) throw config.error;
-        if (!config.data?.publicKey)
-          throw new Error("Configure as chaves VAPID no backend.");
-        const key = String(config.data.publicKey)
+        if (!config?.publicKey)
+          throw new Error("Configure as chaves VAPID no Supabase.");
+        const key = String(config.publicKey)
           .replace(/-/g, "+")
           .replace(/_/g, "/");
-        const raw = atob(key + "=".repeat((4 - (key.length % 4)) % 4)),
-          bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+        const raw = atob(key + "=".repeat((4 - (key.length % 4)) % 4));
+        const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+        const previous = current?.options.applicationServerKey;
+        if (
+          previous &&
+          (previous.byteLength !== bytes.length ||
+            new Uint8Array(previous).some((b, i) => b !== bytes[i]))
+        )
+          throw new Error(
+            "A chave de notificações mudou. Desative este aparelho e ative novamente.",
+          );
         const subscription =
-          (await registration.pushManager.getSubscription()) ||
+          current ||
           (await registration.pushManager.subscribe({
             userVisibleOnly: true,
             applicationServerKey: bytes,
           }));
-        const result = await db().functions.invoke("billing-push", {
-          body: {
-            action: "subscribe",
-            organization_id: membership.organization_id,
-            subscription: subscription.toJSON(),
-          },
+        const result = await invokePush({
+          ...org,
+          action: "subscribe",
+          subscription: subscription.toJSON(),
         });
-        if (result.error) throw result.error;
-        if (result.data?.error) throw new Error(result.data.error);
-        setPrefs({ ...prefs, push_enabled: true });
+        if (!result?.registered)
+          throw new Error("O serviço não confirmou a inscrição do aparelho.");
+        if (membership.role === "admin")
+          setPrefs((p) => ({ ...p, push_enabled: true }));
         toast.success(
-          "Este aparelho foi ativado. Salve os horários e faça um teste.",
+          membership.role === "admin"
+            ? "Aparelho ativado. Salve as preferências e faça um teste."
+            : "Aparelho ativado. O administrador define os horários de envio.",
         );
       } else if (action === "disable") {
-        const sub = await registration.pushManager.getSubscription();
-        if (sub) {
-          const result = await db().functions.invoke("billing-push", {
-            body: {
-              action: "unsubscribe",
-              organization_id: membership.organization_id,
-              endpoint: sub.endpoint,
-            },
+        if (current) {
+          await invokePush({
+            ...org,
+            action: "unsubscribe",
+            endpoint: current.endpoint,
           });
-          if (result.error) throw result.error;
-          await sub.unsubscribe();
+          await current.unsubscribe();
         }
         toast.success("Notificações desativadas neste aparelho.");
       } else {
-        const sub = await registration.pushManager.getSubscription();
-        if (!sub) throw new Error("Ative este aparelho antes de testar.");
-        const result = await db().functions.invoke("billing-push", {
-          body: {
-            action: "test",
-            organization_id: membership.organization_id,
-            endpoint: sub.endpoint,
-          },
+        if (!current) throw new Error("Ative este aparelho antes de testar.");
+        const result = await invokePush({
+          ...org,
+          action: "test",
+          endpoint: current.endpoint,
         });
-        if (result.error) throw result.error;
-        if (result.data?.error) throw new Error(result.data.error);
+        if (!result?.accepted)
+          throw new Error("O serviço não confirmou o teste.");
         toast.success(
           "O serviço Push aceitou o teste. Confira a notificação neste aparelho.",
         );
@@ -168,65 +203,69 @@ export function NotificationPreferences() {
         Horários em America/Sao_Paulo. O servidor verifica a cada 15 minutos,
         mesmo com o app fechado.
       </p>
-      <SaveForm
-        hideCancel
-        label="Salvar preferências"
-        onClose={() => {}}
-        onSave={async () => {
-          if (!membership)
-            throw new Error("Conecte o Supabase e entre na sua conta.");
-          const values = offsets.split(",").map((s) => Number(s.trim()));
-          if (
-            values.some((v) => !Number.isInteger(v) || v < -31 || v > 31) ||
-            values.length < 1 ||
-            values.length > 12
-          )
-            throw new Error(
-              "Informe até 12 intervalos inteiros entre -31 e 31, separados por vírgula.",
-            );
-          const { error } = await db()
-            .from("billing_notification_settings")
-            .upsert({
-              ...prefs,
-              offsets: [...new Set(values)],
-              organization_id: membership.organization_id,
-            });
-          if (error) throw error;
-        }}
-      >
-        <label className="b-check">
-          <input
-            type="checkbox"
-            checked={prefs.enabled}
-            onChange={(e) => setPrefs({ ...prefs, enabled: e.target.checked })}
+      {membership?.role !== "finance" && (
+        <SaveForm
+          hideCancel
+          label="Salvar preferências"
+          onClose={() => {}}
+          onSave={async () => {
+            if (!membership)
+              throw new Error("Conecte o Supabase e entre na sua conta.");
+            const values = offsets.split(",").map((s) => Number(s.trim()));
+            if (
+              values.some((v) => !Number.isInteger(v) || v < -31 || v > 31) ||
+              values.length < 1 ||
+              values.length > 12
+            )
+              throw new Error(
+                "Informe até 12 intervalos inteiros entre -31 e 31, separados por vírgula.",
+              );
+            const { error } = await db()
+              .from("billing_notification_settings")
+              .upsert({
+                ...prefs,
+                offsets: [...new Set(values)],
+                organization_id: membership.organization_id,
+              });
+            if (error) throw error;
+          }}
+        >
+          <label className="b-check">
+            <input
+              type="checkbox"
+              checked={prefs.enabled}
+              onChange={(e) =>
+                setPrefs({ ...prefs, enabled: e.target.checked })
+              }
+            />
+            Lembretes internos ativados
+          </label>
+          <label className="b-check">
+            <input
+              type="checkbox"
+              checked={prefs.push_enabled}
+              onChange={(e) =>
+                setPrefs({ ...prefs, push_enabled: e.target.checked })
+              }
+            />
+            Enviar lembretes Web Push
+          </label>
+          <TextField
+            label="Horário dos lembretes"
+            type="time"
+            value={prefs.time_local.slice(0, 5)}
+            onChange={(v) => setPrefs({ ...prefs, time_local: v })}
+            required
           />
-          Lembretes internos ativados
-        </label>
-        <label className="b-check">
-          <input
-            type="checkbox"
-            checked={prefs.push_enabled}
-            onChange={(e) =>
-              setPrefs({ ...prefs, push_enabled: e.target.checked })
-            }
+          <TextField
+            label="Intervalos (dias)"
+            value={offsets}
+            onChange={setOffsets}
+            hint="3, 1, 0 = antes e no vencimento. -1, -3, -7 = após o vencimento."
+            required
           />
-          Enviar lembretes Web Push
-        </label>
-        <TextField
-          label="Horário dos lembretes"
-          type="time"
-          value={prefs.time_local.slice(0, 5)}
-          onChange={(v) => setPrefs({ ...prefs, time_local: v })}
-          required
-        />
-        <TextField
-          label="Intervalos (dias)"
-          value={offsets}
-          onChange={setOffsets}
-          hint="3, 1, 0 = antes e no vencimento. -1, -3, -7 = após o vencimento."
-          required
-        />
-      </SaveForm>
+        </SaveForm>
+      )}
       <div className="b-detail-actions">
         <Button disabled={busy} onClick={() => void push("enable")}>
           <BellRing />

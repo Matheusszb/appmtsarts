@@ -3,7 +3,13 @@ import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { db, configured } from "@/lib/supabase";
-import { live, messageDefaults, documentKinds } from "@/lib/billing";
+import {
+  live,
+  defaultPix,
+  messageTemplate,
+  messageDefaults,
+  documentKinds,
+} from "@/lib/billing";
 import {
   PageHeading,
   Button,
@@ -41,9 +47,14 @@ function SettingsEditor() {
       };
       for (const [k, value] of Object.entries(row?.details || {}))
         next[k] = String(value ?? "");
-      next.message_before ||= messageDefaults.before;
-      next.message_today ||= messageDefaults.today;
-      next.message_overdue ||= messageDefaults.overdue;
+      if (!next.pix_key?.trim()) {
+        next.pix_key = defaultPix.key;
+        next.pix_beneficiary = defaultPix.beneficiary;
+      }
+      for (const key of ["before", "today", "overdue"] as const) {
+        const field = "message_" + key;
+        next[field] = messageTemplate(key, next[field]);
+      }
       next.default_payment ||= "40% de entrada / 60% na entrega";
       return next;
     }),
@@ -81,7 +92,7 @@ function SettingsEditor() {
         row?.id,
       );
       setFile(undefined);
-      setV({...v,logo_path:logoPath});
+      setV({ ...v, logo_path: logoPath });
       toast.success("Configurações salvas.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível salvar.");
@@ -204,10 +215,35 @@ function SettingsEditor() {
             )}
             {tab === "Mensagens" && (
               <>
+                <div className="b-span">
+                  <Button
+                    variant="outline"
+                    type="button"
+                    onClick={() => {
+                      setV({
+                        ...v,
+                        pix_key: defaultPix.key,
+                        pix_beneficiary: defaultPix.beneficiary,
+                        message_before: messageDefaults.before,
+                        message_today: messageDefaults.today,
+                        message_overdue: messageDefaults.overdue,
+                      });
+                      toast.success(
+                        "Modelos preenchidos. Salve para aplicar as alterações.",
+                      );
+                    }}
+                  >
+                    Usar modelos com Pix de celular
+                  </Button>
+                  <p className="b-hint mt-2">
+                    Preenche as três mensagens e os dados Pix de{" "}
+                    {defaultPix.beneficiary} ({defaultPix.key}).
+                  </p>
+                </div>
                 <p className="b-template-vars">
                   Variáveis:{" "}
                   {
-                    "{cliente}, {servico}, {valor}, {vencimento}, {pix}, {beneficiario}, {assinatura}"
+                    "{cliente}, {servico}, {valor}, {vencimento}, {pix}, {tipo_pix}, {beneficiario}, {assinatura}"
                   }
                   . A mensagem será escolhida conforme a data do vencimento.
                 </p>

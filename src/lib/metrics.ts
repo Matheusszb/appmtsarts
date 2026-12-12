@@ -1,3 +1,4 @@
+import { monthlyProfit } from "./billing";
 import type { RecordData } from "./types";
 export function financialMetrics(
   data: Record<string, RecordData[]>,
@@ -19,11 +20,9 @@ export function financialMetrics(
     payable = active("accounts_payable").filter(
       (r) => r.status !== "Cancelado",
     );
-  const mrr = sum(
-    active("subscriptions").filter(
-      (s) => s.status === "Ativa" || s.status === "Atrasada",
-    ),
-  );
+  const mrr = active("subscriptions")
+    .filter((s) => s.status === "Ativa" || s.status === "Atrasada")
+    .reduce((total, r) => total + monthlyProfit(r), 0);
   return {
     revenue,
     expenses,

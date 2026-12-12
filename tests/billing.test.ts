@@ -105,3 +105,15 @@ describe("Web Push: segurança de endpoint e links", () => {
     expect(equalSecret("abcd", "abce")).toBe(false);
   });
 });
+
+it("mostra o Pix de celular e o saldo em linhas separadas nas três mensagens", () => {
+  for (const day of ["2026-12-29", "2026-12-30", "2026-12-31"]) {
+    const message = billingMessage(row, undefined, undefined, day);
+    expect(message).toContain("😊");
+    expect(message).toContain(
+      "Pix (celular)*\n32998167347\nMatheus de Souza Carvalho",
+    );
+    expect(message).toContain("80,01");
+    expect(message).not.toContain("{");
+  }
+});

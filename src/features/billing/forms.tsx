@@ -116,7 +116,10 @@ export function MonthlyForm({
     category: row?.category || "Site",
     name: row?.name || "",
     amount: row ? (row.amount_cents / 100).toFixed(2).replace(".", ",") : "",
-    day: String(row?.details.billing_day || 30),
+    cost: row?.details.cost_cents
+      ? (Number(row.details.cost_cents) / 100).toFixed(2).replace(".", ",")
+      : "",
+    day: String(row?.details.billing_day || row?.due_date?.slice(-2) || 30),
     first: row?.due_date || today(),
     description: row?.description || "",
     status: row?.status || "Ativa",
@@ -126,6 +129,13 @@ export function MonthlyForm({
   });
   const set = (k: keyof typeof v) => (s: string) => setV({ ...v, [k]: s });
   const client = data.clients?.find((c) => c.id === v.client_id);
+  let profit = "";
+  try {
+    if (v.amount)
+      profit = brl(toCents(v.amount) - toCents(v.cost.trim() || "0"));
+  } catch {
+    // SaveForm shows the validation error on submit.
+  }
   const [creationKey] = useState(() => crypto.randomUUID());
   return (
     <Modal
@@ -152,6 +162,7 @@ export function MonthlyForm({
               details: {
                 ...row?.details,
                 billing_day: Number(v.day),
+                cost_cents: toCents(v.cost.trim() || "0"),
                 creation_key: row?.details.creation_key || creationKey,
                 url: v.url,
                 ad_platform: v.ad,
@@ -169,7 +180,9 @@ export function MonthlyForm({
           onChange={set("client_id")}
           options={[
             { value: "", label: "Selecione um cliente" },
-            ...live(data.clients).map((c) => ({ value: c.id, label: c.name })),
+            ...(data.clients || [])
+              .filter((c) => !c.deleted_at || c.id === row?.client_id)
+              .map((c) => ({ value: c.id, label: c.name })),
           ]}
           required
         />
@@ -227,6 +240,17 @@ export function MonthlyForm({
           required
         />
         <TextField
+          label="Custo mensal (R$)"
+          value={v.cost}
+          onChange={set("cost")}
+          hint="Opcional. Só entra no cálculo do lucro."
+        />
+        {profit && (
+          <output className="b-profit b-span">
+            Lucro mensal <strong>{profit}</strong>
+          </output>
+        )}
+        <TextField
           label="Dia fixo de vencimento"
           value={v.day}
           onChange={set("day")}
@@ -247,7 +271,14 @@ export function MonthlyForm({
           label="Status da mensalidade"
           value={v.status}
           onChange={set("status")}
-          options={["Ativa", "Pausada", "Cancelada"]}
+          options={[
+            "Ativa",
+            "Pausada",
+            "Cancelada",
+            "Atrasada",
+            "Suspensa",
+            "Encerrada",
+          ]}
         />
         <NotesField value={v.description} onChange={set("description")} />
         {row && (
@@ -271,9 +302,12 @@ export function OneOffForm({
 }) {
   const { data, membership, refresh } = useWorkspace(),
     company = live(data.company_settings)[0];
-  const existing = live(data.accounts_receivable).filter(
-    (a) => a.source_id === row?.id && a.status !== "Cancelado",
-  );
+  const existing = live(data.accounts_receivable)
+    .filter((a) => row && a.source_id === row.id && a.status !== "Cancelado")
+    .sort(
+      (a, b) => Number(a.details.installment) - Number(b.details.installment),
+    );
+  const hasPayments = existing.some((a) => a.paid_cents > 0);
   const [v, setV] = useState({
     client: row?.client_id || clientId || "",
     name: row?.name || "",
@@ -289,6 +323,7 @@ export function OneOffForm({
   const [custom, setCustom] = useState<Installment[]>(
     existing.length
       ? existing.map((a) => ({
+          id: a.id,
           amount_cents: a.amount_cents,
           due_date: a.due_date || today(),
           label: String(a.details.label || "Parcela"),
@@ -338,6 +373,11 @@ export function OneOffForm({
           if (error) throw new Error(error);
           if (v.condition === "Personalizado")
             custom.forEach((p, i) => {
+              const paid = existing.find((a) => a.id === p.id)?.paid_cents ?? 0;
+              if (p.amount_cents < paid)
+                throw new Error(
+                  "A parcela " + (i + 1) + " já recebeu " + brl(paid) + ".",
+                );
               if (toCents(customValues[i] || "0") !== p.amount_cents)
                 throw new Error("Confira o valor de cada parcela.");
             });
@@ -365,9 +405,12 @@ export function OneOffForm({
           label="Cliente"
           value={v.client}
           onChange={set("client")}
+          disabled={hasPayments}
           options={[
             { value: "", label: "Selecione um cliente" },
-            ...live(data.clients).map((c) => ({ value: c.id, label: c.name })),
+            ...(data.clients || [])
+              .filter((c) => !c.deleted_at || c.id === row?.client_id)
+              .map((c) => ({ value: c.id, label: c.name })),
           ]}
           required
         />
@@ -387,6 +430,7 @@ export function OneOffForm({
           label="Condição de pagamento"
           value={v.condition}
           onChange={set("condition")}
+          disabled={hasPayments}
           options={[
             "Integral",
             "40% de entrada / 60% na entrega",
@@ -425,6 +469,12 @@ export function OneOffForm({
         )}
         {v.condition === "Personalizado" && (
           <div className="b-installments">
+            {hasPayments && (
+              <p className="b-hint">
+                Mantenha o cliente e as parcelas com pagamentos. Você pode
+                ajustar as datas e os valores a partir do que já foi recebido.
+              </p>
+            )}
             {custom.map((p, i) => (
               <div className="b-installment" key={i}>
                 <TextField
@@ -464,7 +514,10 @@ export function OneOffForm({
                   variant="ghost"
                   size="icon"
                   aria-label={`Excluir parcela ${i + 1}`}
-                  disabled={custom.length === 1}
+                  disabled={
+                    custom.length === 1 ||
+                    existing.some((a) => a.id === p.id && a.paid_cents > 0)
+                  }
                   onClick={() => {
                     setCustom(custom.filter((_, j) => j !== i));
                     setCustomValues(customValues.filter((_, j) => j !== i));

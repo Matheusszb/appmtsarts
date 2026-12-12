@@ -18,27 +18,38 @@ import { useWorkspace } from "@/hooks/use-workspace";
 import { db } from "@/lib/supabase";
 import type { RecordData } from "@/lib/types";
 import { brl, dateLabel, today } from "@/lib/utils";
-import { chargeStatus, remaining, live } from "@/lib/billing";
+import { chargeStatus, remaining, live, monthlyProfit } from "@/lib/billing";
 import { PageHeading, Button, Empty, Modal } from "./ui";
-import { ChargeTable, ChargeAction } from "./charges";
+import {
+  ChargeTable,
+  ChargeAction,
+  DeleteCharge,
+  type ChargeActionKind,
+} from "./charges";
 import { ClientForm, MonthlyForm, OneOffForm } from "./forms";
 type Mode = "overview" | "clients" | "monthly" | "oneoff";
 const copy = {
   overview: ["Visão geral", "Seu financeiro, sem complicação."],
   clients: ["Clientes", "Um cadastro, todas as cobranças e documentos."],
-  monthly: ["Cobranças mensais", "Mensalidades organizadas por competência."],
+  monthly: [
+    "Cobranças mensais",
+    "Consulte os vencimentos e cobre pelo WhatsApp.",
+  ],
   oneoff: ["Cobranças avulsas", "Do primeiro vencimento ao saldo quitado."],
 };
 export default function BillingPages({ mode }: { mode: Mode }) {
   const { data, membership, loading } = useWorkspace();
   const [params, setParams] = useSearchParams();
+  const registry =
+    mode === "monthly" &&
+    (params.get("aba") === "cadastro" || params.get("novo") === "1");
   const [form, setForm] = useState<{
       kind: "clients" | "monthly" | "oneoff";
       row?: RecordData;
     }>(),
     [profile, setProfile] = useState<RecordData>(),
     [action, setAction] = useState<{
-      kind: "pay" | "whatsapp" | "history";
+      kind: ChargeActionKind;
       row: RecordData;
     }>(),
     [search, setSearch] = useState(""),
@@ -61,6 +72,7 @@ export default function BillingPages({ mode }: { mode: Mode }) {
         setParams(
           (p) => {
             p.delete("novo");
+            if (mode === "monthly") p.set("aba", "cadastro");
             return p;
           },
           { replace: true },
@@ -72,9 +84,16 @@ export default function BillingPages({ mode }: { mode: Mode }) {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const id = params.get("cobranca"),
-        row = data.accounts_receivable?.find((a) => a.id === id);
+        row = live(data.accounts_receivable).find((a) => a.id === id);
       if (row) {
         setAction({ kind: "history", row });
+        if (mode === "monthly")
+          setMonth(
+            String(row.details.competence || row.due_date || today()).slice(
+              0,
+              7,
+            ),
+          );
         setParams(
           (p) => {
             p.delete("cobranca");
@@ -85,7 +104,7 @@ export default function BillingPages({ mode }: { mode: Mode }) {
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [data, params, setParams]);
+  }, [data, params, setParams, mode]);
   const monthlyIds = new Set(subs.map((s) => s.id));
   const operational = accounts
     .filter((a) => {
@@ -132,11 +151,18 @@ export default function BillingPages({ mode }: { mode: Mode }) {
           : "Nova cobrança"}
     </Button>
   );
-  const onAction = (kind: "pay" | "whatsapp" | "history", row: RecordData) =>
+  const onAction = (kind: ChargeActionKind, row: RecordData) =>
     setAction({ kind, row });
   return (
     <>
-      <PageHeading title={copy[mode][0]} description={copy[mode][1]}>
+      <PageHeading
+        title={copy[mode][0]}
+        description={
+          registry
+            ? "Cadastre serviços, custos e vencimentos mensais."
+            : copy[mode][1]
+        }
+      >
         {mode === "overview" && (
           <input
             type="month"
@@ -144,17 +170,33 @@ export default function BillingPages({ mode }: { mode: Mode }) {
             value={month}
             onChange={(e) => setMonth(e.target.value || today().slice(0, 7))}
           />
-        )}{" "}
-        {newButton}
+        )}
+        {mode !== "monthly" && newButton}
       </PageHeading>
+      {mode === "monthly" && (
+        <div className="b-month-nav">
+          <div className="b-tabs" role="group" aria-label="Cobranças mensais">
+            <button aria-pressed={!registry} onClick={() => setParams({})}>
+              Ver e cobrar
+            </button>
+            <button
+              aria-pressed={registry}
+              onClick={() => setParams({ aba: "cadastro" })}
+            >
+              Cadastrar mensalidades
+            </button>
+          </div>
+          {registry && newButton}
+        </div>
+      )}
       {mode === "overview" && (
         <>
           <div className="b-metrics">
             {[
               [
                 "Receita recorrente",
-                active.reduce((s, a) => s + Number(a.amount_cents), 0),
-                `${active.length} mensalidade${active.length === 1 ? "" : "s"} ativa${active.length === 1 ? "" : "s"}`,
+                active.reduce((s, a) => s + monthlyProfit(a), 0),
+                `Lucro de ${active.length} mensalidade${active.length === 1 ? "" : "s"} ativa${active.length === 1 ? "" : "s"}`,
                 CalendarDays,
               ],
               [
@@ -332,15 +374,13 @@ export default function BillingPages({ mode }: { mode: Mode }) {
             />
           )}
         </section>
+      ) : registry ? (
+        <MonthlyList
+          rows={subs}
+          onEdit={(r) => setForm({ kind: "monthly", row: r })}
+        />
       ) : (
         <>
-          {mode === "monthly" && (
-            <MonthlyList
-              rows={subs}
-              search={search}
-              onEdit={(r) => setForm({ kind: "monthly", row: r })}
-            />
-          )}
           {mode === "oneoff" && oneoffs.length > 0 && (
             <div className="b-panel mb-5">
               <div className="b-panel-head">
@@ -372,18 +412,18 @@ export default function BillingPages({ mode }: { mode: Mode }) {
                           <td>{String(r.details.condition || "Integral")}</td>
                           <td className="b-money">{brl(r.amount_cents)}</td>
                           <td>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={accounts.some(
-                                (a) => a.source_id === r.id && a.paid_cents > 0,
-                              )}
-                              onClick={() =>
-                                setForm({ kind: "oneoff", row: r })
-                              }
-                            >
-                              Editar parcelas
-                            </Button>
+                            <div className="b-row-actions">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  setForm({ kind: "oneoff", row: r })
+                                }
+                              >
+                                Editar parcelas
+                              </Button>
+                              <DeleteCharge row={r} scope="oneoff" />
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -398,10 +438,14 @@ export default function BillingPages({ mode }: { mode: Mode }) {
                 {mode === "overview"
                   ? "Recebimentos"
                   : mode === "monthly"
-                    ? "Cobranças da competência"
+                    ? "Cobranças do mês"
                     : "Parcelas e cobranças"}
               </h2>
-              <div className="b-toolbar">
+              <div
+                className={
+                  mode === "monthly" ? "b-toolbar b-month-filters" : "b-toolbar"
+                }
+              >
                 {mode === "overview" && (
                   <div className="b-tabs" aria-label="Vencimentos">
                     {["Vencem hoje", "Próximos", "Atrasados", "Todos"].map(
@@ -482,15 +526,18 @@ export default function BillingPages({ mode }: { mode: Mode }) {
                       : "Use outro período ou cadastre uma nova cobrança."
                   }
                   action={
-                    <Button
-                      onClick={() =>
-                        setForm({
-                          kind: mode === "monthly" ? "monthly" : "oneoff",
-                        })
-                      }
-                    >
-                      Cadastrar cobrança
-                    </Button>
+                    mode === "monthly" ? (
+                      <Button
+                        variant="outline"
+                        onClick={() => setParams({ aba: "cadastro" })}
+                      >
+                        Ir para cadastros
+                      </Button>
+                    ) : (
+                      <Button onClick={() => setForm({ kind: "oneoff" })}>
+                        Cadastrar cobrança
+                      </Button>
+                    )
                   }
                 />
               </>
@@ -521,15 +568,14 @@ export default function BillingPages({ mode }: { mode: Mode }) {
 }
 function MonthlyList({
   rows,
-  search,
   onEdit,
 }: {
   rows: RecordData[];
-  search: string;
   onEdit: (r: RecordData) => void;
 }) {
   const { data, membership, refresh } = useWorkspace();
   const [status, setStatus] = useState("Todas");
+  const [search, setSearch] = useState("");
   const filtered = rows.filter(
     (r) =>
       (status === "Todas" || r.status === status) &&
@@ -563,17 +609,33 @@ function MonthlyList({
   }
   return (
     <section className="b-panel mb-5">
-      <div className="b-panel-head b-inline">
-        <h2>Mensalidades</h2>
-        <select
-          aria-label="Status da mensalidade"
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-        >
-          {["Todas", "Ativa", "Pausada", "Cancelada"].map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
+      <div className="b-panel-head">
+        <h2>Serviços mensais</h2>
+        <div className="b-toolbar">
+          <Input
+            aria-label="Buscar mensalidade"
+            placeholder="Buscar cliente ou serviço…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <select
+            aria-label="Status da mensalidade"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          >
+            {[
+              "Todas",
+              "Ativa",
+              "Pausada",
+              "Cancelada",
+              "Atrasada",
+              "Suspensa",
+              "Encerrada",
+            ].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </div>
       </div>
       {filtered.length ? (
         <div className="b-table-wrap">
@@ -599,8 +661,14 @@ function MonthlyList({
                       {r.name} · {r.category}
                     </small>
                   </td>
-                  <td className="b-money">{brl(r.amount_cents)}</td>
-                  <td>
+                  <td className="b-money" data-label="Valor mensal">
+                    {brl(r.amount_cents)}
+                    <small>
+                      Custo {brl(Number(r.details.cost_cents || 0))}
+                    </small>
+                    <small>Lucro {brl(monthlyProfit(r))}</small>
+                  </td>
+                  <td data-label="Vencimento">
                     Dia{" "}
                     {String(
                       r.details.billing_day || r.due_date?.slice(-2) || "—",
@@ -629,6 +697,7 @@ function MonthlyList({
                           {r.status === "Pausada" ? "Reativar" : "Pausar"}
                         </Button>
                       )}
+                      <DeleteCharge row={r} scope="monthly" />
                     </div>
                   </td>
                 </tr>
@@ -649,7 +718,7 @@ function ClientProfile({
 }: {
   row: RecordData;
   onClose: () => void;
-  onAction: (kind: "pay" | "whatsapp" | "history", r: RecordData) => void;
+  onAction: (kind: ChargeActionKind, r: RecordData) => void;
 }) {
   const { data, archive } = useWorkspace();
   const row = data.clients?.find((c) => c.id === initialRow.id) || initialRow;
@@ -658,7 +727,7 @@ function ClientProfile({
   const monthly = live(data.subscriptions).filter(
       (r) => r.client_id === row.id,
     ),
-    ids = new Set(monthly.map((r) => r.id));
+    ids = new Set(live(data.subscriptions).map((r) => r.id));
   const accounts = live(data.accounts_receivable).filter(
     (r) => r.client_id === row.id,
   );

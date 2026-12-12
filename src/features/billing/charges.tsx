@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { MessageCircle, Check, History, Download, Ban } from "lucide-react";
+import {
+  MessageCircle,
+  Check,
+  History,
+  Download,
+  Ban,
+  Trash2,
+  Pencil,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { db } from "@/lib/supabase";
@@ -22,6 +30,7 @@ import {
   NotesField,
   FormField,
 } from "./ui";
+export type ChargeActionKind = "pay" | "whatsapp" | "history" | "edit";
 export function BillingStatus({ row }: { row: RecordData }) {
   const status = chargeStatus(row);
   return (
@@ -35,7 +44,7 @@ export function ChargeTable({
   onAction,
 }: {
   rows: RecordData[];
-  onAction: (kind: "pay" | "whatsapp" | "history", row: RecordData) => void;
+  onAction: (kind: ChargeActionKind, row: RecordData) => void;
 }) {
   const { data } = useWorkspace();
   return (
@@ -98,6 +107,16 @@ export function ChargeTable({
                   >
                     <History />
                   </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    title="Editar cobrança"
+                    aria-label={`Editar cobrança ${r.name}`}
+                    onClick={() => onAction("edit", r)}
+                  >
+                    <Pencil />
+                  </Button>
+                  <DeleteCharge row={r} scope="account" />
                 </div>
               </td>
             </tr>
@@ -111,13 +130,15 @@ export function ChargeAction({
   action,
   onClose,
 }: {
-  action: { kind: "pay" | "whatsapp" | "history"; row: RecordData };
+  action: { kind: ChargeActionKind; row: RecordData };
   onClose: () => void;
 }) {
   const { data } = useWorkspace();
   const row =
     data.accounts_receivable?.find((r) => r.id === action.row.id) || action.row;
-  return action.kind === "pay" ? (
+  return action.kind === "edit" ? (
+    <EditCharge row={row} onClose={onClose} />
+  ) : action.kind === "pay" ? (
     <Payment row={row} onClose={onClose} />
   ) : action.kind === "whatsapp" ? (
     <WhatsApp row={row} onClose={onClose} />
@@ -284,7 +305,7 @@ function WhatsApp({ row, onClose }: { row: RecordData; onClose: () => void }) {
       description="Revise a mensagem. O envio é concluído no WhatsApp."
       onClose={onClose}
     >
-      <div className="b-form">
+      <div className="b-form b-message">
         <NotesField
           label="Mensagem de cobrança"
           value={message}
@@ -327,8 +348,9 @@ function ChargeHistory({
     logs = live(data.lead_activities).filter(
       (p) => p.source_id === row.id && p.details.kind === "whatsapp_open",
     );
-  const [editing, setEditing] = useState(false),
-    [date, setDate] = useState(row.due_date || today());
+  const [editing, setEditing] = useState(false);
+  if (editing)
+    return <EditCharge row={row} onClose={() => setEditing(false)} />;
   async function proof(path: string) {
     const result = await db()
       .storage.from("mts-private")
@@ -366,11 +388,12 @@ function ChargeHistory({
             Recibos
           </Link>
         </Button>
+        <Button variant="outline" onClick={() => setEditing(true)}>
+          Editar cobrança
+        </Button>
+        <DeleteCharge row={row} scope="account" onDeleted={onClose} />
         {!row.paid_cents && row.status !== "Cancelado" && (
           <>
-            <Button variant="outline" onClick={() => setEditing(!editing)}>
-              Alterar vencimento
-            </Button>
             <Button
               variant="outline"
               onClick={() => {
@@ -396,29 +419,6 @@ function ChargeHistory({
           </>
         )}
       </div>
-      {editing && (
-        <SaveForm
-          label="Salvar vencimento"
-          onClose={() => setEditing(false)}
-          onSave={async () => {
-            const { error } = await db()
-              .from("accounts_receivable")
-              .update({ due_date: date })
-              .eq("id", row.id)
-              .eq("organization_id", row.organization_id);
-            if (error) throw error;
-            await refresh();
-          }}
-        >
-          <TextField
-            label="Novo vencimento"
-            type="date"
-            value={date}
-            onChange={setDate}
-            required
-          />
-        </SaveForm>
-      )}
       <h2>Pagamentos</h2>
       {payments.length ? (
         payments.map((p) => (
@@ -463,6 +463,205 @@ function ChargeHistory({
       {!logs.length && (
         <p className="b-secondary-copy">Nenhuma abertura registrada.</p>
       )}
+    </Modal>
+  );
+}
+
+type Scope = "account" | "monthly" | "oneoff";
+export function DeleteCharge({
+  row,
+  scope,
+  onDeleted,
+}: {
+  row: RecordData;
+  scope: Scope;
+  onDeleted?: () => void;
+}) {
+  const { refresh } = useWorkspace();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const title = {
+    account: "Excluir cobrança",
+    monthly: "Excluir mensalidade",
+    oneoff: "Excluir serviço avulso",
+  }[scope];
+  const effect = {
+    account:
+      "Só este lançamento será removido. Os demais vencimentos serão mantidos.",
+    monthly:
+      "O serviço e todas as cobranças dele serão removidos. Não haverá novos vencimentos.",
+    oneoff: "O serviço e todas as suas parcelas serão removidos.",
+  }[scope];
+  async function remove() {
+    setBusy(true);
+    setError("");
+    try {
+      const { error } = await db().rpc("delete_billing_charge", {
+        p_org: row.organization_id,
+        p_scope: scope,
+        p_id: row.id,
+      });
+      if (error) throw error;
+      await refresh();
+      setConfirming(false);
+      onDeleted?.();
+      toast.success("Exclusão concluída.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível excluir.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Button
+        size="icon"
+        variant="ghost"
+        title={title}
+        aria-label={`${title} ${row.name}`}
+        onClick={() => {
+          setError("");
+          setConfirming(true);
+        }}
+      >
+        <Trash2 />
+      </Button>
+      {confirming && (
+        <Modal
+          title={title + "?"}
+          description={
+            row.name +
+            " · " +
+            brl(row.amount_cents) +
+            (scope === "account" ? " · " + dateLabel(row.due_date) : "")
+          }
+          onClose={() => {
+            if (!busy) setConfirming(false);
+          }}
+        >
+          <p>{effect} Os pagamentos e recibos serão preservados.</p>
+          {error && (
+            <p role="alert" className="b-error">
+              {error}
+            </p>
+          )}
+          <footer className="b-form-footer">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={() => void remove()}
+            >
+              {busy ? "Excluindo…" : "Confirmar exclusão"}
+            </Button>
+          </footer>
+        </Modal>
+      )}
+    </>
+  );
+}
+function EditCharge({
+  row,
+  onClose,
+}: {
+  row: RecordData;
+  onClose: () => void;
+}) {
+  const { data, refresh } = useWorkspace();
+  const [name, setName] = useState(row.name);
+  const [client, setClient] = useState(row.client_id || "");
+  const [amount, setAmount] = useState(
+    (row.amount_cents / 100).toFixed(2).replace(".", ","),
+  );
+  const [due, setDue] = useState(row.due_date || "");
+  const [notes, setNotes] = useState(row.description || "");
+  const grouped =
+    live(data.one_off_charges).some((o) => o.id === row.source_id) &&
+    live(data.accounts_receivable).some(
+      (a) =>
+        a.source_id === row.source_id &&
+        a.id !== row.id &&
+        a.status !== "Cancelado",
+    );
+  return (
+    <Modal
+      title="Editar cobrança"
+      description="A alteração vale apenas para este lançamento."
+      onClose={onClose}
+    >
+      <SaveForm
+        label="Salvar alterações"
+        onClose={onClose}
+        onSave={async () => {
+          const cents = toCents(amount);
+          if (!cents || cents < row.paid_cents)
+            throw new Error(
+              "Informe um valor positivo que cubra o total já recebido.",
+            );
+          const { error } = await db().rpc("edit_billing_charge", {
+            p_org: row.organization_id,
+            p_id: row.id,
+            p_record: {
+              client_id: client || null,
+              name,
+              amount_cents: cents,
+              due_date: due,
+              description: notes,
+            },
+          });
+          if (error) throw error;
+          await refresh();
+        }}
+      >
+        <SelectField
+          label="Cliente"
+          value={client}
+          onChange={setClient}
+          disabled={row.paid_cents > 0 || grouped}
+          required={!!row.client_id}
+          options={[
+            { value: "", label: "Sem cliente" },
+            ...(data.clients || [])
+              .filter((c) => !c.deleted_at || c.id === client)
+              .map((c) => ({ value: c.id, label: c.name })),
+          ]}
+        />
+        <TextField label="Serviço" value={name} onChange={setName} required />
+        <TextField
+          label="Valor da cobrança (R$)"
+          value={amount}
+          onChange={setAmount}
+          required
+        />
+        <TextField
+          label="Vencimento"
+          value={due}
+          onChange={setDue}
+          type="date"
+          required
+        />
+        {row.paid_cents > 0 ? (
+          <p className="b-hint b-span">
+            Já recebido: {brl(row.paid_cents)}. O cliente, os pagamentos e os
+            recibos serão mantidos.
+          </p>
+        ) : (
+          grouped && (
+            <p className="b-hint b-span">
+              Para trocar o cliente de todas as parcelas, edite o serviço
+              avulso.
+            </p>
+          )
+        )}
+        <NotesField value={notes} onChange={setNotes} />
+      </SaveForm>
     </Modal>
   );
 }

@@ -74,11 +74,13 @@ export function SelectField({
   value,
   onChange,
   options,
+  disabled,
   required = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  disabled?: boolean;
   options: (string | { value: string; label: string })[];
   required?: boolean;
 }) {
@@ -87,6 +89,7 @@ export function SelectField({
       {(id) => (
         <select
           id={id}
+          disabled={disabled}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           required={required}

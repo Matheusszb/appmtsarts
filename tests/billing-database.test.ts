@@ -41,6 +41,12 @@ beforeAll(async () => {
     ),
   );
   await db.exec(
+    readFileSync(
+      "supabase/migrations/20261212200234_manage_charges.sql",
+      "utf8",
+    ),
+  );
+  await db.exec(
     `insert into auth.users values('${user}'),('${outsider}');insert into organizations(id,name) values('${org}','TESTE'),('${other}','TESTE OUTRA');insert into organization_members values('${org}','${user}','admin'),('${other}','${outsider}','admin');insert into clients(id,organization_id,name,phone) values('${client}','${org}','TESTE CLIENTE','5511999999999');`,
   );
 }, 30000);
@@ -577,5 +583,161 @@ describe("Recorrência, pagamentos e documentos reais no PostgreSQL", () => {
     await db.exec("reset role");
     await db.query("delete from auth.mfa_factors where user_id=$1", [user]);
     await db.exec(`select set_config('request.jwt.claims','{}',false)`);
+  });
+});
+
+describe("Edição e exclusão de cobranças", () => {
+  it("preserva o bruto, isola organizações e não recria uma competência excluída", async () => {
+    await as(user);
+    const input = {
+      ...monthly,
+      details: { ...monthly.details, cost_cents: 2501 },
+    };
+    await expect(
+      db.query("select save_monthly_charge($1,null,$2)", [
+        org,
+        { ...input, details: { billing_day: 1, cost_cents: -1 } },
+      ]),
+    ).rejects.toThrow();
+    const id = (
+      await db.query<{ id: string }>(
+        "select save_monthly_charge($1,null,$2) id",
+        [org, input],
+      )
+    ).rows[0].id;
+    await db.query("select generate_invoices($1,'2027-01-01')", [org]);
+    const a = (
+      await db.query<{ id: string; amount: number }>(
+        "select id,amount_cents::int amount from accounts_receivable where source_id=$1 order by due_date",
+        [id],
+      )
+    ).rows[0];
+    expect(a.amount).toBe(10001);
+    const edit = { ...input, name: "Mensal corrigida", amount_cents: 12500 };
+    await as(outsider);
+    await expect(
+      db.query("select edit_billing_charge($1,$2,$3)", [org, a.id, edit]),
+    ).rejects.toThrow();
+    await expect(
+      db.query("select delete_billing_charge($1,'monthly',$2)", [org, id]),
+    ).rejects.toThrow();
+    await as(user);
+    await db.query("select edit_billing_charge($1,$2,$3)", [org, a.id, edit]);
+    expect(
+      (
+        await db.query(
+          "select name from subscription_invoices where source_id=$1 and amount_cents=12500",
+          [id],
+        )
+      ).rows,
+    ).toEqual([{ name: edit.name }]);
+    await db.query("select delete_billing_charge($1,'account',$2)", [
+      org,
+      a.id,
+    ]);
+    await db.query("select sync_billing($1)", [org]);
+    expect(
+      (
+        await db.query(
+          "select id from accounts_receivable where source_id=$1 and deleted_at is null and due_date='2026-12-30'",
+          [id],
+        )
+      ).rows,
+    ).toHaveLength(0);
+    expect(
+      (
+        await db.query(
+          "select id from accounts_receivable where source_id=$1 and deleted_at is null",
+          [id],
+        )
+      ).rows.length,
+    ).toBeGreaterThan(0);
+    await db.query("select delete_billing_charge($1,'monthly',$2)", [org, id]);
+    await db.query("select generate_invoices($1,'2027-05-01')", [org]);
+    expect(
+      (
+        await db.query(
+          "select id from accounts_receivable where source_id=$1 and deleted_at is null",
+          [id],
+        )
+      ).rows,
+    ).toHaveLength(0);
+  });
+  it("edita o plano e a parcela paga, recalcula o total e mantém o recibo após excluir", async () => {
+    await as(user);
+    const plan = (
+      await db.query<{ id: string; amount_cents: number; due_date: string }>(
+        "select id,amount_cents::int,due_date::text from accounts_receivable where source_id=$1 and deleted_at is null order by due_date",
+        [oneoff],
+      )
+    ).rows;
+    const paid = plan.find((a) => a.id === accountId)!;
+    const edit = {
+      name: "Avulsa revisada",
+      client_id: client,
+      due_date: "2027-01-05",
+      amount_cents: 999,
+    };
+    await expect(
+      db.query("select edit_billing_charge($1,$2,$3)", [org, paid.id, edit]),
+    ).rejects.toThrow();
+    paid.amount_cents = 5000;
+    await db.query("select save_oneoff_charge($1,$2,$3,$4,$5)", [
+      org,
+      oneoff,
+      { ...edit, amount_cents: plan.reduce((s, a) => s + a.amount_cents, 0) },
+      JSON.stringify(plan),
+      crypto.randomUUID(),
+    ]);
+    await db.query("select edit_billing_charge($1,$2,$3)", [
+      org,
+      paid.id,
+      { ...edit, amount_cents: 3334 },
+    ]);
+    expect(
+      (
+        await db.query(
+          "select status,paid_cents::int from accounts_receivable where id=$1",
+          [paid.id],
+        )
+      ).rows[0],
+    ).toEqual({ status: "Pago", paid_cents: 3334 });
+    await expect(
+      db.query("update accounts_receivable set deleted_at=now() where id=$1", [
+        paid.id,
+      ]),
+    ).rejects.toThrow();
+    await db.query("select delete_billing_charge($1,'account',$2)", [
+      org,
+      paid.id,
+    ]);
+    expect(
+      (
+        await db.query(
+          "select amount_cents::int from one_off_charges where id=$1",
+          [oneoff],
+        )
+      ).rows[0],
+    ).toEqual({ amount_cents: 6667 });
+    await db.query("select delete_billing_charge($1,'oneoff',$2)", [
+      org,
+      oneoff,
+    ]);
+    expect(
+      (
+        await db.query(
+          "select id from accounts_receivable where source_id=$1 and deleted_at is null",
+          [oneoff],
+        )
+      ).rows,
+    ).toHaveLength(0);
+    expect(
+      (
+        await db.query(
+          "select p.amount_cents::int from payments p join billing_documents d on d.source_id=p.id where p.id=$1 and d.deleted_at is null",
+          [paymentId],
+        )
+      ).rows[0],
+    ).toEqual({ amount_cents: 1000 });
   });
 });

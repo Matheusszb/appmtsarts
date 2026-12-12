@@ -19,6 +19,7 @@ export const documentKinds = [
   "Relatório financeiro",
 ];
 export type Installment = {
+  id?: string;
   amount_cents: number;
   due_date: string;
   label?: string;
@@ -79,7 +80,7 @@ export function installmentPlan(
     };
   });
 }
-export const messageDefaults = {
+const previousMessages = {
   before:
     "Olá, {cliente}! Passando para lembrar: {servico}, no valor de {valor}, vence em {vencimento}. Pix: {pix} · Beneficiário: {beneficiario}. Se precisar de algo, estou por aqui. {assinatura}",
   today:
@@ -87,6 +88,36 @@ export const messageDefaults = {
   overdue:
     "Olá, {cliente}! O pagamento de {servico}, no valor de {valor}, venceu em {vencimento} e ainda consta pendente. Pix: {pix} · Beneficiário: {beneficiario}. Se já pagou, por favor me envie o comprovante. {assinatura}",
 };
+export const defaultPix = {
+  key: "32998167347",
+  beneficiary: "Matheus de Souza Carvalho",
+};
+const paymentBlock =
+  "💰 *{valor}*\n\n🔑 *Pix{tipo_pix}*\n{pix}\n{beneficiario}\n\nObrigado! 🙏 · {assinatura}";
+export const messageDefaults = {
+  before:
+    "Olá, {cliente}! 😊\nPassando para lembrar que *{servico}* vence em {vencimento}.\n" +
+    paymentBlock,
+  today:
+    "Olá, {cliente}! 😊\nHoje vence o pagamento de *{servico}* ({vencimento}).\n" +
+    paymentBlock,
+  overdue:
+    "Olá, {cliente}! 😊\nO pagamento de *{servico}*, com vencimento em {vencimento}, ainda consta pendente. Se já pagou, pode desconsiderar.\n" +
+    paymentBlock,
+};
+export function messageTemplate(
+  key: keyof typeof messageDefaults,
+  saved: unknown,
+) {
+  return typeof saved === "string" &&
+    saved.trim() &&
+    saved !== previousMessages[key]
+    ? saved
+    : messageDefaults[key];
+}
+export function monthlyProfit(row: RecordData) {
+  return Number(row.amount_cents) - Number(row.details?.cost_cents || 0);
+}
 export function billingMessage(
   account: RecordData,
   client?: RecordData,
@@ -99,22 +130,24 @@ export function billingMessage(
       : account.due_date === day
         ? "today"
         : "before";
-  const template = String(
-    company?.details[`message_${key}`] || messageDefaults[key],
-  );
+  const template = messageTemplate(key, company?.details[`message_${key}`]);
+  const pix = String(company?.details.pix_key || "").trim() || defaultPix.key;
+  const useDefault =
+    pix.replace(/\D/g, "").replace(/^55(?=\d{11}$)/, "") === defaultPix.key;
   const values: Record<string, string> = {
     cliente: client?.name || "cliente",
     servico: account.name,
     valor: brl(remaining(account)),
     vencimento: dateLabel(account.due_date),
-    pix: String(company?.details.pix_key || "consulte a MTS ARTS"),
-    beneficiario: String(
-      company?.details.pix_beneficiary || company?.name || "MTS ARTS",
-    ),
+    pix,
+    tipo_pix: useDefault ? " (celular)" : "",
+    beneficiario: useDefault
+      ? defaultPix.beneficiary
+      : String(company?.details.pix_beneficiary || company?.name || "MTS ARTS"),
     assinatura: String(company?.details.signature || "MTS ARTS"),
   };
   return template.replace(
-    /\{(cliente|servico|valor|vencimento|pix|beneficiario|assinatura)\}/g,
+    /\{(cliente|servico|valor|vencimento|pix|tipo_pix|beneficiario|assinatura)\}/g,
     (_, k) => values[k],
   );
 }

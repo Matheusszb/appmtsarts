@@ -4,7 +4,7 @@ Painel privado da **MTS ARTS** para clientes, cobranças mensais, cobranças avu
 
 A navegação agora possui somente **Visão geral, Clientes, Cobranças mensais, Cobranças avulsas, Central de documentos, Notificações e Configurações**. A logo original, autenticação administrativa, MFA, opção Continuar conectado, políticas de isolamento e tabelas anteriores foram preservados.
 
-**Para atualizar o app já em uso:** siga [ATIVAR-COBRANCAS.md](docs/ATIVAR-COBRANCAS.md). O projeto informado é `vajcmakbtknxyawwynfq`; a conexão disponível nesta sessão não tem permissão nele. As migrations, Edge Function e agendamento ainda precisam ser ativados nesse projeto. Não houve alteração em banco remoto nem inclusão de dados fictícios em produção.
+Para atualizar o MTS Control, consulte o [guia do Supabase](docs/ATIVAR-COBRANCAS.md). A migração `manage_charges` deve ser aplicada depois de `simple_billing` e antes de publicar a interface atualizada.
 
 ## Desenvolvimento
 
@@ -21,9 +21,9 @@ Sem variáveis, o servidor de desenvolvimento permite revisar telas vazias e blo
 
 ## Fluxos
 
-- **Visão geral:** MRR, recebido no mês escolhido, pendente, vencido, mensalidades ativas; filtros e ações de receber/cobrar no próprio registro.
+- **Visão geral:** lucro recorrente (valor mensal menos custo opcional), recebido no mês escolhido, pendente, vencido, mensalidades ativas; filtros e ações de receber/cobrar no próprio registro.
 - **Clientes:** nome, WhatsApp e contatos opcionais; perfil com mensalidades, avulsas, documentos e pagamentos.
-- **Mensalidades:** categorias e campos condicionais, dia de 1 a 31, primeiro vencimento, competências sem duplicação, pausa e cancelamento. Meses curtos usam seu último dia. Cobranças já emitidas preservam valor/data e pagamentos.
+- **Mensalidades:** abas Ver e cobrar e Cadastrar mensalidades, categorias e campos condicionais, dia de 1 a 31, primeiro vencimento, competências sem duplicação, pausa e cancelamento. Meses curtos usam seu último dia. Mudanças no serviço valem para novas emissões. Edite o lançamento individual para corrigir uma cobrança já gerada.
 - **Avulsas:** integral, 40/60, Pix parcelado e cronograma personalizado. Cálculo exato em centavos validado no servidor.
 - **Pagamentos:** data, forma, valor parcial ou integral e comprovante privado opcional; saldo e recibo atualizados na mesma transação.
 - **WhatsApp:** três modelos escolhidos pela data, editáveis antes de abrir `wa.me`; histórico registra abertura, sem afirmar envio ou entrega.

@@ -2,26 +2,26 @@
 
 Projeto informado pelo proprietário: **vajcmakbtknxyawwynfq**, URL `https://vajcmakbtknxyawwynfq.supabase.co`.
 
-O código e os testes estão prontos. A atualização **não foi aplicada nesse banco**: o conector Supabase desta sessão respondeu sem permissão, e a CLI local não tem login. Não foi criado outro projeto nem alterado nenhum banco remoto.
-
 ## 1. Atualizar o banco existente
 
-Abra o SQL Editor **desse projeto**. Esta consulta somente verifica a estrutura:
+No [SQL Editor do MTS](https://supabase.com/dashboard/project/vajcmakbtknxyawwynfq/sql/new), execute esta consulta de conferência.
 
 ```sql
 select
-  to_regclass('public.organization_members') as membros,
-  to_regclass('public.subscriptions') as mensalidades,
-  to_regclass('public.accounts_receivable') as cobrancas,
-  to_regprocedure('private.record_payment(uuid,text,bigint,text,uuid)') as pagamentos,
-  to_regprocedure('private.consume_ai_quota()') as segunda_migration;
+  to_regprocedure('private.consume_ai_quota()') is not null as seguranca,
+  to_regprocedure('public.can_manage_billing(uuid)') is not null as cobrancas,
+  to_regprocedure('public.delete_billing_charge(uuid,text,uuid)') is not null as edicao_exclusao;
 ```
 
-Se todos os campos estiverem preenchidos e as duas migrations anteriores já estiverem instaladas, execute **somente** [20261211185144_simple_billing.sql](../supabase/migrations/20261211185144_simple_billing.sql), completo, de `begin;` a `commit;`. Ela adiciona tabelas/RPCs, amplia o dia fixo para 31 e substitui as rotinas de recorrência e lembretes. Não exclui tabelas, clientes, sites, documentos nem pagamentos anteriores. Execute uma vez; não repita a criação do proprietário.
+| Resultado | O que executar no SQL Editor |
+| --- | --- |
+| `true, true, false` | Apenas [20261212200234_manage_charges.sql](../supabase/migrations/20261212200234_manage_charges.sql) completo, uma vez. |
+| `true, false, false` | Se a tabela `public.one_off_charges` ainda não existir, execute [20261211185144_simple_billing.sql](../supabase/migrations/20261211185144_simple_billing.sql) e depois [20261212200234_manage_charges.sql](../supabase/migrations/20261212200234_manage_charges.sql). |
+| `true, true, true` | Banco atualizado. Passe para a publicação. |
 
-Se algum campo estiver vazio, confira primeiro quais migrations foram aplicadas. Não rode novamente as migrations iniciais sobre tabelas já existentes. Em um banco realmente novo, a ordem é `foundation`, `security_workflows`, `simple_billing`, e depois `bootstrap-owner.sql` com o UUID Auth correto. O bootstrap não é necessário para uma conta que já está vinculada.
+Execute cada arquivo de `begin;` até `commit;`. Se as tabelas já existirem e a função correspondente estiver ausente, confira a instalação anterior antes de prosseguir. Não repita o cadastro do proprietário. A nova atualização mantém os pagamentos e recibos. A lixeira da cobrança remove aquele lançamento. A lixeira do serviço mensal ou avulso remove o serviço e todos os seus lançamentos das listas.
 
-Com a CLI autenticada, é possível usar `supabase link --project-ref vajcmakbtknxyawwynfq` e `supabase migration list` para comparar o histórico. Se as migrations iniciais foram aplicadas manualmente no SQL Editor, confira a estrutura antes de reparar o histórico; não execute `db push` às cegas.
+Em um banco realmente novo, a ordem é `foundation`, `security_workflows`, `simple_billing`, `manage_charges` e depois `bootstrap-owner.sql` com o UUID Auth correto.
 
 Depois, rode [security-audit.sql](../supabase/security-audit.sql). A primeira consulta deve retornar zero tabelas públicas sem RLS.
 
@@ -36,30 +36,35 @@ VITE_SUPABASE_PUBLISHABLE_KEY=CHAVE_PUBLICA_DO_MESMO_PROJETO
 
 Essas duas configurações são públicas. As permissões são protegidas pelo Auth e pelas políticas do banco. Faça um novo deploy depois de alterar variáveis Vite. Nunca coloque `service_role`, chave privada VAPID ou segredo do cron em variáveis `VITE_`.
 
+Depois de publicar o site, confira **Configurações → Mensagens**. Para substituir uma chave ou um texto já personalizado, clique em **Usar modelos com Pix de celular**, confira os dados e salve.
+
 Preserve o cadastro público e o acesso anônimo desativados no Supabase Auth. Mantenha a Site URL e os redirects de recuperação/convite no domínio real. `/seguranca` continua funcionando e abre a área de segurança dentro de Configurações. O login administrativo e a opção **Continuar conectado** foram preservados.
 
 ## 3. Ativar Web Push
 
 As notificações internas precisam do agendamento. O envio Push também precisa da Edge Function e das chaves VAPID. A geração de PDF e a cobrança por links do WhatsApp não dependem dessa etapa.
 
-No terminal local, gere as chaves com seu e-mail de contato:
+Se aparecer **404 / Requested function was not found**, falta publicar `billing-push`. O SQL sozinho não instala a função. Abra o PowerShell na pasta do app e use uma conta com acesso ao projeto.
+
+```powershell
+npx.cmd --yes supabase@3.6.0 login
+npx.cmd --yes supabase@3.6.0 secrets list --remote=vajcmakbtknxyawwynfq
+```
+
+**Na primeira instalação**, se não houver `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` nem `MTS_CRON_SECRET`, gere as chaves uma vez. Troque o e-mail pelo seu contato real. Se o arquivo local já existir, pule a geração. Se os segredos já estiverem configurados no projeto, mantenha-os e pule este bloco. Em caso de instalação parcial, complete só os segredos ausentes com os valores originais.
 
 ```powershell
 node scripts/generate-push-secrets.mjs mailto:seu-email@dominio.com
+npx.cmd --yes supabase@3.6.0 secrets set --env-file .secrets/billing-push.env --remote=vajcmakbtknxyawwynfq
 ```
 
-O script cria `.secrets/billing-push.env`, ignorado pelo Git. Não compartilhe esse arquivo. Ele contém `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` e `MTS_CRON_SECRET`. Não sobrescreve chaves existentes: mantenha o mesmo par VAPID para os aparelhos já inscritos.
-
-Autentique a CLI na conta com acesso ao projeto e publique:
+**Publique a função**. O endereço padrão do app é `https://control.mtsarts.com.br`. Se o navegador mostrar outro domínio, configure `ALLOWED_ORIGIN` em **Edge Functions → Secrets** com o endereço real, incluindo `https://`, sem barra final nem caminho. Esse segredo é compartilhado com as outras funções do app.
 
 ```powershell
-npx.cmd supabase login
-npx.cmd supabase secrets set --env-file .secrets/billing-push.env --project-ref vajcmakbtknxyawwynfq
-npx.cmd supabase secrets set ALLOWED_ORIGIN=https://SEU-DOMINIO --project-ref vajcmakbtknxyawwynfq
-npx.cmd supabase functions deploy billing-push --project-ref vajcmakbtknxyawwynfq --no-verify-jwt
+npx.cmd --yes supabase@3.6.0 functions deploy billing-push --remote=vajcmakbtknxyawwynfq --use-api --no-verify-jwt
 ```
 
-`ALLOWED_ORIGIN` deve conter a origem exata do app, sem barra final. A função valida o JWT com `auth.getUser`, o vínculo de administrador/financeiro e o nível MFA no banco. O dispatcher aceita exclusivamente o segredo próprio do cron; a chave administrativa nunca vai ao navegador. A configuração `verify_jwt: false` está em `supabase/config.jsonc`, porque a validação é feita dentro da função, inclusive com as chaves públicas atuais.
+A função valida a sessão com `auth.getUser`, o perfil e a exigência de MFA. A ação de envio agendado exige o segredo do cron. Guarde `.secrets/billing-push.env` em local seguro. Nunca publique esse arquivo, nem copie a chave privada para o frontend.
 
 No **Supabase Vault**, crie:
 
