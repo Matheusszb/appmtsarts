@@ -188,6 +188,18 @@ async function fixture(page: Page) {
   });
   return { data, calls };
 }
+test("endereço antigo de sites abre as cobranças mensais após entrar", async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.goto("/sites");
+  await expect(page).toHaveURL(/\/cobrancas-mensais$/);
+  await expect(
+    page.getByRole("heading", { name: "Cobranças mensais", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Este caminho não está disponível.")).toHaveCount(0);
+});
+
 test("registra pagamento parcial pela visão geral e consulta recibo e histórico", async ({
   page,
 }) => {

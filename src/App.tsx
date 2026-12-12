@@ -126,6 +126,10 @@ function Application() {
                 element={<Navigate to="/cobrancas-mensais" replace />}
               />
               <Route
+                path="/sites"
+                element={<Navigate to="/cobrancas-mensais" replace />}
+              />
+              <Route
                 path="/receber"
                 element={<Navigate to="/cobrancas-avulsas" replace />}
               />
