@@ -14,6 +14,7 @@ import { WorkspaceContext as Context } from "./workspace-context";
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const sessionUser = useRef<string | undefined>(undefined);
+  const refreshVersion = useRef(0);
   const [session, setSession] = useState<Session | null>(null),
     [authLoading, setAuthLoading] = useState(configured),
     [membership, setMembership] = useState<Membership | null>(null);
@@ -25,6 +26,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, s) => {
+      if (sessionUser.current !== s?.user.id) {
+        refreshVersion.current++;
+        setData({});
+        setMembership(null);
+      }
       sessionUser.current = s?.user.id;
       setSession(s);
       setAuthLoading(false);
@@ -43,6 +49,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
   const refresh = useCallback(async () => {
     if (!session) return;
+    const version = ++refreshVersion.current;
     setLoading(true);
     setError("");
     try {
@@ -53,6 +60,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         .limit(1)
         .maybeSingle();
       if (e) throw e;
+      if (
+        sessionUser.current !== session.user.id ||
+        refreshVersion.current !== version
+      )
+        return;
       if (!members) {
         setMembership(null);
         setData({});
@@ -62,42 +74,71 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (sessionUser.current !== session.user.id) return;
       setMembership(member);
       const tables = [
-        ...new Set([
-          ...modules
-            .filter((m) => !m.roles || m.roles.includes(member.role))
-            .map((m) => m.table),
-          "files",
-          "project_tasks",
-          "project_time_entries",
-          "company_settings",
-          "notifications",
-          ...(member.role === "admin" ? ["audit_logs"] : []),
-          ...(["admin", "finance"].includes(member.role) ? ["receipts"] : []),
-          ...(["admin", "sales"].includes(member.role)
-            ? ["proposal_items"]
-            : []),
-        ]),
+        "clients",
+        "subscriptions",
+        "accounts_receivable",
+        "payments",
+        "one_off_charges",
+        "billing_documents",
+        "company_settings",
+        "notifications",
+        "receipts",
+        "proposals",
+        "proposal_items",
+        "contracts",
+        "lead_activities",
+        ...(member.role === "admin" ? ["audit_logs"] : []),
       ];
+      const issues: string[] = [];
+      if (["admin", "finance"].includes(member.role)) {
+        const synced = await db().rpc("sync_billing", {
+          p_org: member.organization_id,
+        });
+        if (synced.error)
+          issues.push(
+            "Atualize as migrations de cobranças no Supabase: " +
+              synced.error.message,
+          );
+      }
       const results = await Promise.all(
         tables.map(async (table) => {
-          const { data: rows, error } = await db()
-            .from(table)
-            .select("*")
-            .eq("organization_id", member.organization_id)
-            .order("created_at", { ascending: false })
-            .limit(1000);
-          if (error) throw new Error(`${table}: ${error.message}`);
-          return [table, rows] as const;
+          const all: RecordData[] = [];
+          for (let from = 0; ; from += 500) {
+            const result = await db()
+              .from(table)
+              .select("*")
+              .eq("organization_id", member.organization_id)
+              .order("created_at", { ascending: false })
+              .order("id", { ascending: false })
+              .range(from, from + 499);
+            if (result.error) {
+              issues.push(`${table}: ${result.error.message}`);
+              break;
+            }
+            all.push(...(result.data as RecordData[]));
+            if (result.data.length < 500) break;
+          }
+          return [table, all] as const;
         }),
       );
-      if (sessionUser.current === session.user.id)
+      if (
+        sessionUser.current === session.user.id &&
+        refreshVersion.current === version
+      ) {
         setData(Object.fromEntries(results));
+        setError(issues.join(" · "));
+      }
     } catch (e) {
+      if (
+        sessionUser.current !== session.user.id ||
+        refreshVersion.current !== version
+      )
+        return;
       setError(
         e instanceof Error ? e.message : "Não foi possível carregar os dados.",
       );
     } finally {
-      setLoading(false);
+      if (refreshVersion.current === version) setLoading(false);
     }
   }, [session]);
   useEffect(() => {

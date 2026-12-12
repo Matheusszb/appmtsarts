@@ -496,5 +496,5 @@
     }
   }
 ,
- "functions": {"mts-ai":{"verify_jwt":false}, "proposal-share":{"verify_jwt":false},"manage-users":{"verify_jwt":false}}
+ "functions": {"mts-ai":{"verify_jwt":false}, "proposal-share":{"verify_jwt":false},"manage-users":{"verify_jwt":false},"billing-push":{"verify_jwt":false}}
 }

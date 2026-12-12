@@ -12,41 +12,15 @@ import { WorkspaceProvider } from "@/hooks/workspace-provider";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { AppShell } from "@/components/app-shell";
 import { Loading, EmptyState } from "@/components/shared";
-import { modules } from "@/lib/modules";
+
 import { Auth } from "@/features/auth";
 import { db, configured } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
 import { MfaChallenge } from "@/features/auth";
-const Dashboard = lazy(() =>
-  import("@/features/dashboard").then((m) => ({ default: m.Dashboard })),
-);
-const Records = lazy(() =>
-  import("@/features/records").then((m) => ({ default: m.Records })),
-);
-const Assistant = lazy(() =>
-  import("@/features/assistant").then((m) => ({ default: m.AssistantPage })),
-);
-const Files = lazy(() =>
-  import("@/features/files").then((m) => ({ default: m.FilesPage })),
-);
-const Settings = lazy(() =>
-  import("@/features/administration").then((m) => ({
-    default: m.SettingsPage,
-  })),
-);
-const Security = lazy(() =>
-  import("@/features/administration").then((m) => ({
-    default: m.SecurityPage,
-  })),
-);
-const Users = lazy(() =>
-  import("@/features/administration").then((m) => ({ default: m.UsersPage })),
-);
-const Notifications = lazy(() =>
-  import("@/features/administration").then((m) => ({
-    default: m.NotificationsPage,
-  })),
-);
+const Billing = lazy(() => import("@/features/billing/pages"));
+const Documents = lazy(() => import("@/features/billing/documents"));
+const Preferences = lazy(() => import("@/features/billing/settings"));
+const Notifications = lazy(() => import("@/features/billing/notifications"));
 const PublicProposal = lazy(() =>
   import("@/features/public-proposal").then((m) => ({
     default: m.PublicProposalPage,
@@ -115,56 +89,55 @@ function Application() {
       </div>
     );
   const allowFinance =
-      !membership || ["admin", "finance"].includes(membership.role),
-    allowAdmin = !membership || membership.role === "admin";
+    !membership || ["admin", "finance"].includes(membership.role);
   return (
     <AppShell>
       <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="/admin" element={<Navigate to="/" replace />} />
-          <Route
-            path="/"
-            element={
-              allowFinance ? (
-                <Dashboard />
-              ) : (
-                <Records module={modules.find((m) => m.key === "projetos")!} />
-              )
-            }
-          />
           {allowFinance && (
             <>
               <Route
-                path="/financeiro"
-                element={<Dashboard mode="finance" />}
+                path="/"
+                element={<Billing key="overview" mode="overview" />}
               />
               <Route
-                path="/relatorios"
-                element={<Dashboard mode="reports" />}
+                path="/clientes"
+                element={<Billing key="clients" mode="clients" />}
               />
-            </>
-          )}
-          {modules
-            .filter(
-              (m) =>
-                !membership || !m.roles || m.roles.includes(membership.role),
-            )
-            .map((m) => (
               <Route
-                key={m.key}
-                path={`/${m.key}`}
-                element={<Records key={m.key} module={m} />}
+                path="/cobrancas-mensais"
+                element={<Billing key="monthly" mode="monthly" />}
               />
-            ))}
-          <Route path="/arquivos" element={<Files />} />
-          <Route path="/ai" element={<Assistant />} />
-          <Route path="/notificacoes" element={<Notifications />} />
-          <Route path="/seguranca" element={<Security />} />
-          {allowAdmin && (
-            <>
-              <Route path="/configuracoes" element={<Settings />} />
-              <Route path="/usuarios" element={<Users />} />
+              <Route
+                path="/cobrancas-avulsas"
+                element={<Billing key="oneoff" mode="oneoff" />}
+              />
+              <Route path="/documentos" element={<Documents />} />
+              <Route path="/notificacoes" element={<Notifications />} />
+              <Route path="/configuracoes" element={<Preferences />} />
+              <Route
+                path="/seguranca"
+                element={<Navigate to="/configuracoes?aba=seguranca" replace />}
+              />
+              <Route
+                path="/mensalidades"
+                element={<Navigate to="/cobrancas-mensais" replace />}
+              />
+              <Route
+                path="/receber"
+                element={<Navigate to="/cobrancas-avulsas" replace />}
+              />
+              <Route path="/financeiro" element={<Navigate to="/" replace />} />
+              <Route
+                path="/orcamentos"
+                element={<Navigate to="/documentos" replace />}
+              />
+              <Route
+                path="/contratos"
+                element={<Navigate to="/documentos" replace />}
+              />
             </>
           )}
           <Route

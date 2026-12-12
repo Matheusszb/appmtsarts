@@ -109,7 +109,7 @@ export function Auth() {
             Mais controle para crescer.
           </h1>
           <p>
-            Clientes, projetos e finanças.
+            Clientes, cobranças e documentos.
             <br />
             Toda a sua operação, no mesmo lugar.
           </p>
@@ -133,7 +133,7 @@ export function Auth() {
               ? "Informe o código do seu aplicativo autenticador."
               : recover
                 ? "Enviaremos um link seguro para seu e-mail."
-                : "Acesse seus clientes, projetos e finanças da MTS ARTS."}
+                : "Acesse seus clientes, cobranças e documentos da MTS ARTS."}
           </p>
           <form
             onSubmit={async (e) => {

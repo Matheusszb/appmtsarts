@@ -6,11 +6,18 @@ export default defineConfig({
   expect: { timeout: 15000 },
   reporter: "list",
   use: { baseURL: "http://127.0.0.1:5173", trace: "retain-on-failure" },
-  webServer: {
-    command: "npm run dev -- --host 127.0.0.1",
-    url: "http://127.0.0.1:5173",
-    reuseExistingServer: true,
-  },
+  webServer: [
+    {
+      command: "npm run dev -- --host 127.0.0.1",
+      url: "http://127.0.0.1:5173",
+      reuseExistingServer: true,
+    },
+    {
+      command: "node scripts/test-server.mjs",
+      url: "http://127.0.0.1:5174",
+      reuseExistingServer: !process.env.CI,
+    },
+  ],
   projects: [
     {
       name: "desktop",
