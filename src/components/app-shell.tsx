@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, type ReactNode } from "react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import {
   Home,
+  Wallet,
   Users,
   CalendarDays,
   Receipt,
@@ -23,6 +24,7 @@ import { toast } from "sonner";
 import "@/billing.css";
 const nav = [
   ["/", "Visão geral", Home],
+  ["/financeiro", "Financeiro", Wallet],
   ["/clientes", "Clientes", Users],
   ["/cobrancas-mensais", "Cobranças mensais", CalendarDays],
   ["/cobrancas-avulsas", "Cobranças avulsas", Receipt],
@@ -119,20 +121,27 @@ export function AppShell({ children }: { children: ReactNode }) {
           <X />
         </Button>
         <nav aria-label="Navegação principal">
-          {nav.map(([path, label, Icon]) => (
-            <NavLink
-              key={path}
-              to={path}
-              end={path === "/"}
-              onClick={() => setOpen(false)}
-            >
-              <Icon />
-              <span>{label}</span>
-              {path === "/notificacoes" && unread > 0 && (
-                <span className="b-unread">{unread}</span>
-              )}
-            </NavLink>
-          ))}
+          {nav
+            .filter(
+              ([path]) =>
+                path !== "/financeiro" ||
+                !membership ||
+                ["admin", "finance"].includes(membership.role),
+            )
+            .map(([path, label, Icon]) => (
+              <NavLink
+                key={path}
+                to={path}
+                end={path === "/"}
+                onClick={() => setOpen(false)}
+              >
+                <Icon />
+                <span>{label}</span>
+                {path === "/notificacoes" && unread > 0 && (
+                  <span className="b-unread">{unread}</span>
+                )}
+              </NavLink>
+            ))}
         </nav>
         <div className="b-profile">
           <ShieldCheck />

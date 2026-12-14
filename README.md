@@ -2,9 +2,9 @@
 
 Painel privado da **MTS ARTS** para clientes, cobranças mensais, cobranças avulsas e documentos PDF. React, TypeScript, Vite, Tailwind, shadcn/ui e Supabase. Valores em centavos/BRL e datas em America/Sao_Paulo.
 
-A navegação agora possui somente **Visão geral, Clientes, Cobranças mensais, Cobranças avulsas, Central de documentos, Notificações e Configurações**. A logo original, autenticação administrativa, MFA, opção Continuar conectado, políticas de isolamento e tabelas anteriores foram preservados.
+A navegação reúne **Visão geral, Financeiro, Clientes, Cobranças mensais, Cobranças avulsas, Central de documentos, Notificações e Configurações**. A logo original, autenticação administrativa, MFA, opção Continuar conectado, políticas de isolamento e tabelas anteriores foram preservados.
 
-Para atualizar o MTS Control, consulte o [guia do Supabase](docs/ATIVAR-COBRANCAS.md). A migração `manage_charges` deve ser aplicada depois de `simple_billing` e antes de publicar a interface atualizada.
+Para atualizar o MTS Control, consulte o [guia do Supabase](docs/ATIVAR-COBRANCAS.md). Aplique `finance_orders` depois de `manage_charges` e antes de publicar a interface atualizada.
 
 ## Desenvolvimento
 
@@ -21,6 +21,19 @@ Sem variáveis, o servidor de desenvolvimento permite revisar telas vazias e blo
 
 ## Fluxos
 
+### Financeiro
+
+[Revisão visual do Financeiro no computador e no celular](docs/design/finance-review.md).
+
+Em **Novo pedido**, escolha ou cadastre o cliente, descreva o serviço e indique o total e o vencimento do saldo. A entrada é opcional e pode ser informada em reais ou em porcentagem. Os serviços avulsos aparecem na mesma lista. Em pedidos parcelados, os pagamentos pelo Financeiro cobrem primeiro os vencimentos mais antigos.
+
+- **Pedidos** mostra os serviços em andamento de qualquer mês e os finalizados no mês selecionado. Use **Receber** para pagamentos parciais e **Finalizar** para confirmar a quitação e a entrega. Se o cliente já pagou tudo, basta informar a data de conclusão. A finalização bloqueia edições e exclusões.
+- **Entradas** mostra os recebimentos por data, inclusive mensalidades e pagamentos parciais. Cada pagamento entra no caixa uma vez.
+- **Anúncios** registra cada aporte por data, plataforma ou campanha, valor e forma de pagamento. O seletor de dias das duas abas de movimentações mostra os totais diários dos registros encontrados.
+- **Resultado** soma os pedidos quitados no mês em que foram finalizados e desconta os anúncios daquele mês. Mensalidades e outros custos ficam fora desse cálculo. Por exemplo, uma entrada de R$ 60 em outubro e uma quitação de R$ 40 com entrega em novembro geram R$ 100 em pedidos finalizados em novembro. Com R$ 15 de anúncios em novembro, o resultado fica em R$ 85.
+
+### Demais áreas
+
 - **Visão geral:** lucro recorrente (valor mensal menos custo opcional), recebido no mês escolhido, pendente, vencido, mensalidades ativas; filtros e ações de receber/cobrar no próprio registro.
 - **Clientes:** nome, WhatsApp e contatos opcionais; perfil com mensalidades, avulsas, documentos e pagamentos.
 - **Mensalidades:** abas Ver e cobrar e Cadastrar mensalidades, categorias e campos condicionais, dia de 1 a 31, primeiro vencimento, competências sem duplicação, pausa e cancelamento. Meses curtos usam seu último dia. Mudanças no serviço valem para novas emissões. Edite o lançamento individual para corrigir uma cobrança já gerada.
@@ -35,7 +48,7 @@ O login continua em `/login` e `/admin`. Marcado **Continuar conectado**, a sess
 
 ## Banco e segurança
 
-A nova migration é `supabase/migrations/20261211185144_simple_billing.sql`. Não altera os arquivos das migrations anteriores. Aplique somente a atualização pendente no banco existente; não recrie a organização ou o usuário.
+A migração do Financeiro está em [20261214194643_finance_orders.sql](supabase/migrations/20261214194643_finance_orders.sql). Aplique somente as atualizações pendentes no banco existente. Preserve a organização e o usuário.
 
 As operações financeiras usam RPCs transacionais com autorização, RLS, locks, chaves idempotentes e validação de cliente/organização. Pagamentos não podem ser substituídos por atualização direta do saldo. Comprovantes e logos usam `mts-private`, caminho por organização e URLs assinadas de 60 segundos. Credenciais administrativas e VAPID privadas ficam no backend. PDFs são gerados no aparelho; o service worker não armazena sessões, respostas privadas ou registros financeiros.
 

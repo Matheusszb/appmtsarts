@@ -83,7 +83,10 @@ export default function DocumentsPage() {
       details: { ...r.details, kind: "Contrato" },
     })),
     ...live(data.receipts)
-      .filter((r) => !receiptSources.has(r.source_id))
+      .filter(
+        (r) =>
+          r.details.direction !== "expense" && !receiptSources.has(r.source_id),
+      )
       .map((r) => {
         const payment = data.payments?.find((p) => p.id === r.source_id);
         return {

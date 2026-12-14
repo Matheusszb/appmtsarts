@@ -47,6 +47,12 @@ beforeAll(async () => {
     ),
   );
   await db.exec(
+    readFileSync(
+      "supabase/migrations/20261214194643_finance_orders.sql",
+      "utf8",
+    ),
+  );
+  await db.exec(
     `insert into auth.users values('${user}'),('${outsider}');insert into organizations(id,name) values('${org}','TESTE'),('${other}','TESTE OUTRA');insert into organization_members values('${org}','${user}','admin'),('${other}','${outsider}','admin');insert into clients(id,organization_id,name,phone) values('${client}','${org}','TESTE CLIENTE','5511999999999');`,
   );
 }, 30000);
@@ -739,5 +745,155 @@ describe("Edição e exclusão de cobranças", () => {
         )
       ).rows[0],
     ).toEqual({ amount_cents: 1000 });
+  });
+});
+
+describe("Financeiro", () => {
+  async function entry(
+    action: string,
+    record: object,
+    key = crypto.randomUUID(),
+  ) {
+    const result = await db.query<{ id: string }>(
+      "select finance_entry($1,$2,$3,$4) id",
+      [
+        org,
+        key,
+        action,
+        JSON.stringify({ date: "2026-10-10", method: "Pix", ...record }),
+      ],
+    );
+    return result.rows[0].id;
+  }
+  it("registra a entrada, quita e finaliza o pedido uma vez", async () => {
+    await as(user);
+    const order = {
+      name: "Logo",
+      client_id: client,
+      total_cents: 10000,
+      amount_cents: 6000,
+      due_date: "2026-11-01",
+      method: "Cartão",
+    };
+    const key = crypto.randomUUID();
+    const id = await entry("create", order, key);
+    expect(await entry("create", order, key)).toBe(id);
+    const balance = async () =>
+      (
+        await db.query(
+          "select a.paid_cents::int paid,o.finalized_on::text closed from accounts_receivable a join one_off_charges o on o.id=a.source_id where o.id=$1",
+          [id],
+        )
+      ).rows;
+    expect(await balance()).toEqual([{ paid: 6000, closed: null }]);
+    const finish = {
+      order_id: id,
+      amount_cents: 4000,
+      expected_paid: 6000,
+      date: "2026-11-01",
+      method: "Transferência",
+    };
+    await expect(
+      entry("receive", { ...finish, amount_cents: 4001 }),
+    ).rejects.toThrow();
+    await expect(
+      entry("finish", { ...finish, amount_cents: 3999 }),
+    ).rejects.toThrow();
+    await expect(
+      entry("finish", { ...finish, date: "2026-09-01" }),
+    ).rejects.toThrow();
+    await expect(
+      entry("finish", { ...finish, expected_paid: 0 }),
+    ).rejects.toThrow();
+    expect(await balance()).toEqual([{ paid: 6000, closed: null }]);
+    const confirm = crypto.randomUUID();
+    await entry("finish", finish, confirm);
+    await entry("finish", finish, confirm);
+    await expect(entry("finish", finish)).rejects.toThrow();
+    await expect(
+      db.query("select delete_billing_charge($1,'oneoff',$2)", [org, id]),
+    ).rejects.toThrow();
+    expect(await balance()).toEqual([{ paid: 10000, closed: "2026-11-01" }]);
+    expect(
+      (
+        await db.query(
+          "select p.amount_cents::int amount from payments p join accounts_receivable a on p.source_id=a.id join billing_documents d on d.source_id=p.id where a.source_id=$1 order by p.due_date",
+          [id],
+        )
+      ).rows,
+    ).toEqual([{ amount: 6000 }, { amount: 4000 }]);
+  });
+  it("distribui recebimentos por vencimento e finaliza um pedido já pago sem duplicar", async () => {
+    await as(user);
+    const order = (
+      await db.query<{ id: string }>(
+        "select save_oneoff_charge($1,null,$2,$3,gen_random_uuid()) id",
+        [
+          org,
+          JSON.stringify({
+            name: "Arte",
+            client_id: client,
+            amount_cents: 9999,
+          }),
+          JSON.stringify([
+            { amount_cents: 4000, due_date: "2026-09-10" },
+            { amount_cents: 5999, due_date: "2026-09-11" },
+          ]),
+        ],
+      )
+    ).rows[0].id;
+    await entry("receive", {
+      order_id: order,
+      amount_cents: 6000,
+      expected_paid: 0,
+    });
+    expect(
+      (
+        await db.query(
+          "select paid_cents::int paid from accounts_receivable where source_id=$1 order by due_date",
+          [order],
+        )
+      ).rows,
+    ).toEqual([{ paid: 4000 }, { paid: 2000 }]);
+    await entry("receive", {
+      order_id: order,
+      amount_cents: 3999,
+      expected_paid: 6000,
+    });
+    await entry("finish", {
+      order_id: order,
+      amount_cents: 0,
+      expected_paid: 9999,
+    });
+    expect(
+      (
+        await db.query(
+          "select p.id from payments p join accounts_receivable a on p.source_id=a.id where a.source_id=$1",
+          [order],
+        )
+      ).rows,
+    ).toHaveLength(3);
+  });
+  it("separa anúncios por data e organização e permite vários aportes no dia", async () => {
+    const ad = { name: "Meta Ads", amount_cents: 2590, method: "Cartão" };
+    await as(outsider);
+    await expect(entry("ad", ad)).rejects.toThrow();
+    await as(user);
+    await expect(entry("ad", { ...ad, amount_cents: 0 })).rejects.toThrow();
+    await expect(entry("ad", { ...ad, date: "2999-12-31" })).rejects.toThrow();
+    const key = crypto.randomUUID();
+    const id = await entry("ad", ad, key);
+    expect(await entry("ad", ad, key)).toBe(id);
+    await expect(
+      entry("ad", { ...ad, amount_cents: 90 }, key),
+    ).rejects.toThrow();
+    await entry("ad", ad);
+    expect(
+      (
+        await db.query(
+          "select sum(p.amount_cents)::int spent from payments p join financial_transactions t on t.source_id=p.id where p.details->>'kind'='ad' and p.details->>'direction'='expense' and t.due_date=p.due_date and p.due_date='2026-10-10'",
+        )
+      ).rows[0],
+    ).toEqual({ spent: 5180 });
   });
 });

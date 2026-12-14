@@ -14,7 +14,7 @@ export type Workspace = {
     table: string,
     value: Partial<RecordData>,
     id?: string,
-  ) => Promise<void>;
+  ) => Promise<string>;
   archive: (table: string, row: RecordData, restore?: boolean) => Promise<void>;
 };
 export const WorkspaceContext = createContext<Workspace | null>(null);

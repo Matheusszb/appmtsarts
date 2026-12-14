@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { PDFDocument } from "pdf-lib";
-test("navegação tem sete áreas, tema persistente e menu responsivo", async ({
+test("navegação tem oito áreas, tema persistente e menu responsivo", async ({
   page,
 }, info) => {
   await page.goto("/");
@@ -21,7 +21,7 @@ test("navegação tem sete áreas, tema persistente e menu responsivo", async ({
       .getByRole("navigation", { name: "Navegação principal" })
       .getByRole("link")
       .count(),
-  ).toBe(7);
+  ).toBe(8);
   await page
     .getByRole("navigation")
     .getByRole("link", { name: "Clientes", exact: true })
@@ -107,13 +107,14 @@ test("PDF tem prévia real, download A4 e não depende de salvar no banco", asyn
   expect(pdf.getPage(0).getWidth()).toBeCloseTo(595.28);
   expect(pdf.getTitle()).toBe("TESTE Orçamento");
 });
-test("todas as sete áreas abrem sem erro ou transbordamento", async ({
+test("todas as oito áreas abrem sem erro ou transbordamento", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   for (const route of [
     "/",
+    "/financeiro",
     "/clientes",
     "/cobrancas-mensais",
     "/cobrancas-avulsas",

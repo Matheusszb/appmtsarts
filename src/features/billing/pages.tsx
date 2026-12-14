@@ -413,16 +413,24 @@ export default function BillingPages({ mode }: { mode: Mode }) {
                           <td className="b-money">{brl(r.amount_cents)}</td>
                           <td>
                             <div className="b-row-actions">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() =>
-                                  setForm({ kind: "oneoff", row: r })
-                                }
-                              >
-                                Editar parcelas
-                              </Button>
-                              <DeleteCharge row={r} scope="oneoff" />
+                              {r.finalized_on ? (
+                                <span className="b-status" data-status="Pago">
+                                  Finalizado em {dateLabel(r.finalized_on)}
+                                </span>
+                              ) : (
+                                <>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() =>
+                                      setForm({ kind: "oneoff", row: r })
+                                    }
+                                  >
+                                    Editar parcelas
+                                  </Button>
+                                  <DeleteCharge row={r} scope="oneoff" />
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>

@@ -15,13 +15,25 @@ select
 
 | Resultado | O que executar no SQL Editor |
 | --- | --- |
-| `true, true, false` | Apenas [20261212200234_manage_charges.sql](../supabase/migrations/20261212200234_manage_charges.sql) completo, uma vez. |
+| `true, true, false` | Execute [20261212200234_manage_charges.sql](../supabase/migrations/20261212200234_manage_charges.sql) completo, uma vez. |
 | `true, false, false` | Se a tabela `public.one_off_charges` ainda não existir, execute [20261211185144_simple_billing.sql](../supabase/migrations/20261211185144_simple_billing.sql) e depois [20261212200234_manage_charges.sql](../supabase/migrations/20261212200234_manage_charges.sql). |
-| `true, true, true` | Banco atualizado. Passe para a publicação. |
+| `true, true, true` | As cobranças estão atualizadas. Confira o Financeiro abaixo. |
 
 Execute cada arquivo de `begin;` até `commit;`. Se as tabelas já existirem e a função correspondente estiver ausente, confira a instalação anterior antes de prosseguir. Não repita o cadastro do proprietário. A nova atualização mantém os pagamentos e recibos. A lixeira da cobrança remove aquele lançamento. A lixeira do serviço mensal ou avulso remove o serviço e todos os seus lançamentos das listas.
 
-Em um banco realmente novo, a ordem é `foundation`, `security_workflows`, `simple_billing`, `manage_charges` e depois `bootstrap-owner.sql` com o UUID Auth correto.
+### Ativar o Financeiro
+
+Quando a consulta anterior retornar três valores `true`, confira se o Financeiro já foi instalado.
+
+```sql
+select to_regprocedure('public.finance_entry(uuid,uuid,text,jsonb)') is not null as financeiro;
+```
+
+Se retornar `false`, execute [20261214194643_finance_orders.sql](../supabase/migrations/20261214194643_finance_orders.sql) por inteiro, uma vez, no mesmo projeto. Repita a consulta e confirme `true` antes de publicar. Se já retornar `true`, pule a migração.
+
+Os pedidos usam os serviços avulsos e as parcelas existentes. Pagamentos antigos continuam no histórico. Nenhum serviço é finalizado automaticamente. Para um pedido já quitado, use **Financeiro → Pedidos → Finalizar** e informe a data da conclusão. O registro finalizado e suas parcelas ficam protegidos contra edição e exclusão.
+
+Em um banco realmente novo, a ordem é `foundation`, `security_workflows`, `simple_billing`, `manage_charges`, `finance_orders` e depois `bootstrap-owner.sql` com o UUID Auth correto.
 
 Depois, rode [security-audit.sql](../supabase/security-audit.sql). A primeira consulta deve retornar zero tabelas públicas sem RLS.
 

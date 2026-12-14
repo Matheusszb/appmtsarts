@@ -47,6 +47,11 @@ export function ChargeTable({
   onAction: (kind: ChargeActionKind, row: RecordData) => void;
 }) {
   const { data } = useWorkspace();
+  const closed = new Set(
+    data.one_off_charges
+      ?.filter((order) => order.finalized_on)
+      .map((order) => order.id),
+  );
   return (
     <div className="b-table-wrap">
       <table className="b-table b-table-mobile">
@@ -107,16 +112,20 @@ export function ChargeTable({
                   >
                     <History />
                   </Button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    title="Editar cobrança"
-                    aria-label={`Editar cobrança ${r.name}`}
-                    onClick={() => onAction("edit", r)}
-                  >
-                    <Pencil />
-                  </Button>
-                  <DeleteCharge row={r} scope="account" />
+                  {!closed.has(r.source_id || "") && (
+                    <>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Editar cobrança"
+                        aria-label={`Editar cobrança ${r.name}`}
+                        onClick={() => onAction("edit", r)}
+                      >
+                        <Pencil />
+                      </Button>
+                      <DeleteCharge row={r} scope="account" />
+                    </>
+                  )}
                 </div>
               </td>
             </tr>

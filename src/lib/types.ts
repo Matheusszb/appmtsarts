@@ -11,6 +11,7 @@ export type RecordData = {
   amount_cents: number;
   paid_cents: number;
   due_date?: string | null;
+  finalized_on?: string | null;
   category?: string;
   email?: string;
   phone?: string;

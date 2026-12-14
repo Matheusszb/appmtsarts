@@ -184,6 +184,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!rows?.length)
       throw new Error("Registro não encontrado ou acesso negado.");
     await refresh();
+    return String(rows[0].id);
   };
   const archive = async (table: string, row: RecordData, restore = false) => {
     await save(

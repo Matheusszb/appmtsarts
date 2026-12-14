@@ -18,6 +18,7 @@ import { db, configured } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
 import { MfaChallenge } from "@/features/auth";
 const Billing = lazy(() => import("@/features/billing/pages"));
+const Finance = lazy(() => import("@/features/billing/finance"));
 const Documents = lazy(() => import("@/features/billing/documents"));
 const Preferences = lazy(() => import("@/features/billing/settings"));
 const Notifications = lazy(() => import("@/features/billing/notifications"));
@@ -133,7 +134,7 @@ function Application() {
                 path="/receber"
                 element={<Navigate to="/cobrancas-avulsas" replace />}
               />
-              <Route path="/financeiro" element={<Navigate to="/" replace />} />
+              <Route path="/financeiro" element={<Finance />} />
               <Route
                 path="/orcamentos"
                 element={<Navigate to="/documentos" replace />}

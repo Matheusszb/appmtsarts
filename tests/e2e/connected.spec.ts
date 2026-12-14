@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { randomUUID } from "node:crypto";
 import type { RecordData } from "../../src/lib/types";
 test.use({ baseURL: "http://127.0.0.1:5174", locale:"pt-BR" });
@@ -101,6 +102,55 @@ async function fixture(page: Page) {
       body = req.postDataJSON() || {};
     if (url.pathname.includes("/rpc/")) {
       calls.push({ name, body });
+      if (name === "finance_entry") {
+        const p = body.p_record,
+          ad = body.p_action === "ad";
+        const order =
+          body.p_action === "create"
+            ? record({
+                name: p.name,
+                client_id: p.client_id,
+                amount_cents: p.total_cents,
+                due_date: p.due_date,
+              })
+            : data.one_off_charges?.find((o) => o.id === p.order_id);
+        if (body.p_action === "create") {
+          (data.one_off_charges ||= []).unshift(order!);
+          data.accounts_receivable.push(
+            record({
+              name: p.name,
+              client_id: p.client_id,
+              source_id: order!.id,
+              amount_cents: p.total_cents,
+              due_date: p.due_date,
+            }),
+          );
+        }
+        const account = ad
+          ? undefined
+          : data.accounts_receivable.find((a) => a.source_id === order!.id)!;
+        if (account) account.paid_cents += p.amount_cents;
+        if (body.p_action === "finish") order!.finalized_on = p.date;
+        if (p.amount_cents)
+          (data.payments ||= []).unshift(
+            record({
+              name: ad ? p.name : order!.name,
+              client_id: order?.client_id,
+              source_id: account?.id,
+              amount_cents: p.amount_cents,
+              due_date: p.date,
+              details: ad
+                ? {
+                    direction: "expense",
+                    kind: "ad",
+                    platform: p.name,
+                    method: p.method,
+                  }
+                : { direction: "income", method: p.method },
+            }),
+          );
+        return reply(order?.id || randomUUID());
+      }
       if (name === "edit_billing_charge" || name === "delete_billing_charge") {
         const table = body.p_scope === "monthly" ? "subscriptions"
           : body.p_scope === "oneoff" ? "one_off_charges" : "accounts_receivable";
@@ -196,6 +246,195 @@ async function fixture(page: Page) {
   });
   return { data, calls };
 }
+
+test("financeiro separa entrada parcial, anúncio e pedido finalizado", async ({
+  page,
+}, info) => {
+  const { calls } = await fixture(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const metrics = page.locator(".finance .b-metric strong");
+  await page.goto("/financeiro");
+  await button("Novo pedido").click();
+  await page.getByLabel("Cliente", { exact: true }).selectOption("add");
+  await page.getByLabel("Nome do cliente ou empresa").fill("Ana Lima");
+  await page.getByLabel("WhatsApp com DDD").fill("11999999999");
+  await button("Salvar").click();
+  await expect(
+    page.getByLabel("Cliente", { exact: true }).locator("option:checked"),
+  ).toHaveText("Ana Lima");
+  await page.getByLabel("Serviço", { exact: true }).fill("Logotipo");
+  await page.getByLabel("Valor total (R$)").fill("100");
+  await page.getByLabel("Tipo de entrada").selectOption("%");
+  await page.getByLabel("Entrada (%)").fill("60");
+  await expect(page.getByRole("dialog")).toContainText("60% pago");
+  expect(
+    await page
+      .getByRole("dialog")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  if (process.env.MTS_QA_DIR)
+    await page.screenshot({
+      scale: "css",
+      path:
+        process.env.MTS_QA_DIR + "/finance-form-" + info.project.name + ".png",
+    });
+  await button("Salvar pedido").click();
+  await expect(page.getByText("60% pago", { exact: true })).toBeVisible();
+  await expect(metrics).toHaveText([
+    /60,00/,
+    /R\$\s0,00/,
+    /R\$\s0,00/,
+    /R\$\s0,00/,
+  ]);
+  await button("Lançar anúncio").click();
+  await page
+    .getByLabel("Plataforma ou campanha", { exact: true })
+    .fill("Meta Ads");
+  await page.getByLabel("Valor do anúncio (R$)").fill("15,90");
+  await button("Salvar anúncio").click();
+  await expect(page.getByText("Meta Ads")).toBeVisible();
+  await expect(page.getByLabel("Dia e total dos lançamentos")).toContainText(
+    "15,90",
+  );
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  if (process.env.MTS_QA_DIR) {
+    await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+    await page.screenshot({
+      scale: "css",
+      path:
+        process.env.MTS_QA_DIR + "/finance-ads-" + info.project.name + ".png",
+      fullPage: true,
+    });
+  }
+  await expect(metrics.nth(3)).toContainText(/-R\$\s15,90/);
+  await button("Pedidos").click();
+  await button("Finalizar").click();
+  await expect(page.getByLabel("Restante recebido (R$)")).toHaveValue("40,00");
+  await page.getByLabel("Restante recebido (R$)").fill("30");
+  await button("Finalizar pedido").click();
+  await expect(page.getByRole("alert")).toContainText("todo o saldo");
+  await page.getByLabel("Restante recebido (R$)").fill("40");
+  await button("Finalizar pedido").click();
+  await expect(page.getByText("100% pago")).toBeVisible();
+  await expect(metrics).toHaveText([/100,00/, /100,00/, /15,90/, /84,10/]);
+  await page.reload();
+  await button("Entradas").click();
+  await page.getByLabel("Dia e total dos lançamentos").selectOption(day);
+  await expect(page.getByLabel("Dia e total dos lançamentos")).toContainText(
+    "100,00",
+  );
+  await expect(
+    page.getByRole("row").filter({ hasText: "Logotipo" }),
+  ).toHaveCount(2);
+  expect(
+    calls.filter((c) => c.name === "finance_entry").map((c) => c.body.p_action),
+  ).toEqual(["create", "ad", "finish"]);
+  await page.getByLabel("Mês do resumo").fill("2020-01");
+  await expect(page.getByText("Nenhuma entrada neste mês.")).toBeVisible();
+  await expect(metrics.nth(3)).toContainText(/R\$\s0,00/);
+});
+
+test("financeiro mantém a leitura dos pedidos no desktop e celular", async ({
+  page,
+}, info) => {
+  const { data } = await fixture(page);
+  const closed = "2026-12-12";
+  data.clients = [
+    record({ name: "Ana Lima" }),
+    record({ name: "Café Central" }),
+    record({ name: "Lucas Reis" }),
+  ];
+  data.one_off_charges = [
+    "Logotipo",
+    "Identidade visual",
+    "Cartão digital",
+  ].map((name, i) =>
+    record({
+      name,
+      client_id: data.clients[i].id,
+      amount_cents: [10000, 40000, 8000][i],
+      finalized_on: i === 1 ? closed : null,
+    }),
+  );
+  data.accounts_receivable = data.one_off_charges.map((o, i) =>
+    record({
+      source_id: o.id,
+      name: o.name,
+      client_id: o.client_id,
+      amount_cents: o.amount_cents,
+      paid_cents: [6000, 40000, 0][i],
+    }),
+  );
+  data.payments = data.accounts_receivable
+    .slice(0, 2)
+    .map((a) =>
+      record({
+        source_id: a.id,
+        amount_cents: a.paid_cents,
+        due_date: closed,
+        name: a.name,
+        client_id: a.client_id,
+        details: { direction: "income", method: "Pix" },
+      }),
+    );
+  data.payments.push(
+    record({
+      name: "Anúncio · Meta Ads",
+      amount_cents: 5000,
+      due_date: closed,
+      details: {
+        direction: "expense",
+        kind: "ad",
+        platform: "Meta Ads",
+        method: "Pix",
+      },
+    }),
+  );
+  await page.goto("/financeiro");
+  await page.getByLabel("Mês do resumo").fill("2026-12");
+  await expect(page.getByText("Finalizado 12/12/2026")).toBeVisible();
+  await page.getByLabel("Mês do resumo").blur();
+  await page.evaluate(() => document.fonts.ready);
+  if (process.env.MTS_QA_DIR)
+    await page.screenshot({
+      scale: "css",
+      path: process.env.MTS_QA_DIR + "/finance-" + info.project.name + ".png",
+      fullPage: true,
+    });
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  for (const width of [320, 390, 768, 851, 1024, 1200, 1536]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      String(width),
+    ).toBe(true);
+  }
+  await page.getByLabel("Situação do pedido").selectOption("Finalizados");
+  await expect(page.getByText("Ana Lima")).toHaveCount(0);
+  await page.getByLabel("Situação do pedido").selectOption("Todos");
+  await page.getByLabel("Buscar cliente ou serviço").fill("ana");
+  await page.getByRole("button", { name: "Receber", exact: true }).click();
+  await page.getByLabel("Valor recebido (R$)").fill("20");
+  await page.getByRole("button", { name: "Confirmar pagamento" }).click();
+  await expect(page.getByText("80% pago")).toBeVisible();
+});
+
 test("endereço antigo de sites abre as cobranças mensais após entrar", async ({
   page,
 }) => {

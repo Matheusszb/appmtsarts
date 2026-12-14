@@ -21,9 +21,11 @@ import {
 export function ClientForm({
   row,
   onClose,
+  onCreated,
 }: {
   row?: RecordData;
   onClose: () => void;
+  onCreated?: (id: string) => void;
 }) {
   const { save } = useWorkspace();
   const [v, setV] = useState({
@@ -42,12 +44,13 @@ export function ClientForm({
       onClose={onClose}
     >
       <SaveForm
+        silent={!!onCreated}
         onClose={onClose}
         onSave={async () => {
           if (!v.name.trim()) throw new Error("Informe o nome do cliente.");
           if (v.phone.replace(/\D/g, "").length < 10)
             throw new Error("Informe um WhatsApp com DDD.");
-          await save(
+          const id = await save(
             "clients",
             {
               name: v.name.trim(),
@@ -63,6 +66,7 @@ export function ClientForm({
             },
             row?.id,
           );
+          if (!row) onCreated?.(id);
         }}
       >
         <TextField

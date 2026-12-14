@@ -161,6 +161,8 @@ export function SaveForm({
   label = "Salvar",
   extra,
   hideCancel = false,
+  silent = false,
+  className = "",
 }: {
   children: ReactNode;
   onSave: () => Promise<void>;
@@ -168,6 +170,8 @@ export function SaveForm({
   label?: string;
   extra?: ReactNode;
   hideCancel?: boolean;
+  silent?: boolean;
+  className?: string;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -178,7 +182,7 @@ export function SaveForm({
     setError("");
     try {
       await onSave();
-      toast.success("Salvo.");
+      if (!silent) toast.success("Salvo.");
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível salvar.");
@@ -187,7 +191,7 @@ export function SaveForm({
     }
   }
   return (
-    <form onSubmit={(e) => void submit(e)} className="b-form">
+    <form onSubmit={(e) => void submit(e)} className={`b-form ${className}`}>
       <FieldGroup className="b-fields">{children}</FieldGroup>
       {error && (
         <p role="alert" className="b-error">
