@@ -69,10 +69,12 @@ export function ChargeTable({
             <tr key={r.id}>
               <td>
                 <strong>
-                  {data.clients?.find((c) => c.id === r.client_id)?.name ||
-                    "Cliente não informado"}
+                  {r.client_id
+                    ? data.clients?.find((c) => c.id === r.client_id)?.name ||
+                      "Cliente não informado"
+                    : r.name}
                 </strong>
-                <small>{r.name}</small>
+                {r.client_id && <small>{r.name}</small>}
               </td>
               <td data-label="Vencimento">{dateLabel(r.due_date)}</td>
               <td data-label="Saldo" className="b-money">
@@ -90,14 +92,16 @@ export function ChargeTable({
                 <div className="b-row-actions">
                   {remaining(r) > 0 && r.status !== "Cancelado" && (
                     <>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => onAction("whatsapp", r)}
-                      >
-                        <MessageCircle />
-                        Cobrar
-                      </Button>
+                      {r.client_id && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onAction("whatsapp", r)}
+                        >
+                          <MessageCircle />
+                          Cobrar
+                        </Button>
+                      )}
                       <Button size="sm" onClick={() => onAction("pay", r)}>
                         <Check />
                         Receber

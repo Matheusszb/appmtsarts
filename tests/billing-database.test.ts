@@ -53,6 +53,12 @@ beforeAll(async () => {
     ),
   );
   await db.exec(
+    readFileSync(
+      "supabase/migrations/20261215004407_finance_order_name.sql",
+      "utf8",
+    ),
+  );
+  await db.exec(
     `insert into auth.users values('${user}'),('${outsider}');insert into organizations(id,name) values('${org}','TESTE'),('${other}','TESTE OUTRA');insert into organization_members values('${org}','${user}','admin'),('${other}','${outsider}','admin');insert into clients(id,organization_id,name,phone) values('${client}','${org}','TESTE CLIENTE','5511999999999');`,
   );
 }, 30000);
@@ -765,6 +771,67 @@ describe("Financeiro", () => {
     );
     return result.rows[0].id;
   }
+  it("identifica o pedido pelo nome sem cadastrar cliente, inclusive nos recibos", async () => {
+    await as(user);
+    const order = {
+      name: "  Logotipo da Ana  ",
+      total_cents: 10000,
+      amount_cents: 6000,
+      due_date: "2026-11-01",
+    };
+    for (const name of [null, "  ", "\t", "a".repeat(251)])
+      await expect(entry("create", { ...order, name })).rejects.toThrow(
+        "nome do pedido",
+      );
+    await expect(
+      entry("create", { ...order, client_id: crypto.randomUUID() }),
+    ).rejects.toThrow("cliente ativo");
+    const key = crypto.randomUUID();
+    const id = await entry("create", order, key);
+    expect(await entry("create", order, key)).toBe(id);
+    const part = (
+      await db.query<{ id: string }>(
+        "select id from accounts_receivable where source_id=$1 and client_id is null",
+        [id],
+      )
+    ).rows[0];
+    const record = { name: "Logotipo da Ana", amount_cents: 10000 };
+    const plan = [{ id: part.id, amount_cents: 10000, due_date: "2026-11-02" }];
+    await db.query("select save_oneoff_charge($1,$2,$3,$4,gen_random_uuid())", [
+      org,
+      id,
+      JSON.stringify(record),
+      JSON.stringify(plan),
+    ]);
+    await entry("finish", {
+      order_id: id,
+      expected_paid: 6000,
+      amount_cents: 4000,
+    });
+    const result = await db.query(
+      `select p.name, p.amount_cents::int amount, d.name receipt
+       from one_off_charges o join accounts_receivable a on a.source_id=o.id
+       join payments p on p.source_id=a.id join billing_documents d on d.source_id=p.id
+       where o.id=$1 and o.finalized_on is not null and o.client_id is null
+         and a.client_id is null and p.client_id is null and d.client_id is null
+       order by p.amount_cents`,
+      [id],
+    );
+    expect(result.rows).toEqual(
+      [4000, 6000].map((amount) => ({
+        name: record.name,
+        amount,
+        receipt: "Recibo · " + record.name,
+      })),
+    );
+    await expect(
+      db.query("select save_oneoff_charge($1,null,$2,$3,gen_random_uuid())", [
+        org,
+        JSON.stringify(record),
+        JSON.stringify([{ amount_cents: 10000, due_date: order.due_date }]),
+      ]),
+    ).rejects.toThrow("Informe o cliente");
+  });
   it("registra a entrada, quita e finaliza o pedido uma vez", async () => {
     await as(user);
     const order = {

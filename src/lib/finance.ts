@@ -62,7 +62,7 @@ export function financeSummary(
     }
     orders.push({
       service,
-      client: clients.get(service.client_id || "") || "Cliente não informado",
+      client: clients.get(service.client_id || "") || "",
       paid,
       balance,
     });

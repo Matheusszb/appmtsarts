@@ -31,9 +31,15 @@ select to_regprocedure('public.finance_entry(uuid,uuid,text,jsonb)') is not null
 
 Se retornar `false`, execute [20261214194643_finance_orders.sql](../supabase/migrations/20261214194643_finance_orders.sql) por inteiro, uma vez, no mesmo projeto. Repita a consulta e confirme `true` antes de publicar. Se já retornar `true`, pule a migração.
 
+Com o Financeiro instalado, execute [20261215004407_finance_order_name.sql](../supabase/migrations/20261215004407_finance_order_name.sql) antes de publicar a nova interface. Esta atualização permite identificar um pedido pelo nome sem cadastrar cliente. Para verificar se ela já foi aplicada, confira se a consulta retorna `true`.
+
+```sql
+select to_regprocedure('private.billing_write_oneoff(uuid,uuid,jsonb,jsonb,uuid,boolean)') is not null as pedido_por_nome;
+```
+
 Os pedidos usam os serviços avulsos e as parcelas existentes. Pagamentos antigos continuam no histórico. Nenhum serviço é finalizado automaticamente. Para um pedido já quitado, use **Financeiro → Pedidos → Finalizar** e informe a data da conclusão. O registro finalizado e suas parcelas ficam protegidos contra edição e exclusão.
 
-Em um banco realmente novo, a ordem é `foundation`, `security_workflows`, `simple_billing`, `manage_charges`, `finance_orders` e depois `bootstrap-owner.sql` com o UUID Auth correto.
+Em um banco realmente novo, a ordem é `foundation`, `security_workflows`, `simple_billing`, `manage_charges`, `finance_orders`, `finance_order_name` e depois `bootstrap-owner.sql` com o UUID Auth correto.
 
 Depois, rode [security-audit.sql](../supabase/security-audit.sql). A primeira consulta deve retornar zero tabelas públicas sem RLS.
 

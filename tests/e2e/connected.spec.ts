@@ -250,21 +250,23 @@ async function fixture(page: Page) {
 test("financeiro separa entrada parcial, anúncio e pedido finalizado", async ({
   page,
 }, info) => {
-  const { calls } = await fixture(page);
+  const { calls, data } = await fixture(page);
+  data.clients = [];
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   const metrics = page.locator(".finance .b-metric strong");
   await page.goto("/financeiro");
   await button("Novo pedido").click();
-  await page.getByLabel("Cliente", { exact: true }).selectOption("add");
-  await page.getByLabel("Nome do cliente ou empresa").fill("Ana Lima");
-  await page.getByLabel("WhatsApp com DDD").fill("11999999999");
-  await button("Salvar").click();
-  await expect(
-    page.getByLabel("Cliente", { exact: true }).locator("option:checked"),
-  ).toHaveText("Ana Lima");
-  await page.getByLabel("Serviço", { exact: true }).fill("Logotipo");
+  await expect(page.getByLabel("Cliente", { exact: true })).toHaveCount(0);
+  const name = page.getByLabel("Nome do pedido");
+  await name.fill("  ");
   await page.getByLabel("Valor total (R$)").fill("100");
+  await button("Salvar pedido").click();
+  await expect(name).toBeFocused();
+  expect(
+    await name.evaluate((el: HTMLInputElement) => el.validity.patternMismatch),
+  ).toBe(true);
+  await name.fill("Logotipo da Ana");
   await page.getByLabel("Tipo de entrada").selectOption("%");
   await page.getByLabel("Entrada (%)").fill("60");
   await expect(page.getByRole("dialog")).toContainText("60% pago");
@@ -288,6 +290,13 @@ test("financeiro separa entrada parcial, anúncio e pedido finalizado", async ({
     });
   await button("Salvar pedido").click();
   await expect(page.getByText("60% pago", { exact: true })).toBeVisible();
+  expect(data.clients).toEqual([]);
+  expect(
+    calls.find((c) => c.name === "finance_entry")?.body.p_record,
+  ).not.toHaveProperty("client_id");
+  await page.getByLabel("Buscar pedido ou cliente").fill("ana");
+  await expect(page.getByText("Logotipo da Ana")).toBeVisible();
+  await expect(page.getByText("Cliente não informado")).toHaveCount(0);
   await expect(metrics).toHaveText([
     /60,00/,
     /R\$\s0,00/,
@@ -428,7 +437,7 @@ test("financeiro mantém a leitura dos pedidos no desktop e celular", async ({
   await page.getByLabel("Situação do pedido").selectOption("Finalizados");
   await expect(page.getByText("Ana Lima")).toHaveCount(0);
   await page.getByLabel("Situação do pedido").selectOption("Todos");
-  await page.getByLabel("Buscar cliente ou serviço").fill("ana");
+  await page.getByLabel("Buscar pedido ou cliente").fill("ana");
   await page.getByRole("button", { name: "Receber", exact: true }).click();
   await page.getByLabel("Valor recebido (R$)").fill("20");
   await page.getByRole("button", { name: "Confirmar pagamento" }).click();

@@ -4,7 +4,7 @@ Painel privado da **MTS ARTS** para clientes, cobranças mensais, cobranças avu
 
 A navegação reúne **Visão geral, Financeiro, Clientes, Cobranças mensais, Cobranças avulsas, Central de documentos, Notificações e Configurações**. A logo original, autenticação administrativa, MFA, opção Continuar conectado, políticas de isolamento e tabelas anteriores foram preservados.
 
-Para atualizar o MTS Control, consulte o [guia do Supabase](docs/ATIVAR-COBRANCAS.md). Aplique `finance_orders` depois de `manage_charges` e antes de publicar a interface atualizada.
+Para atualizar o MTS Control, consulte o [guia do Supabase](docs/ATIVAR-COBRANCAS.md). Depois de `manage_charges`, aplique `finance_orders` e `finance_order_name` antes de publicar a interface atualizada.
 
 ## Desenvolvimento
 
@@ -25,7 +25,7 @@ Sem variáveis, o servidor de desenvolvimento permite revisar telas vazias e blo
 
 [Revisão visual do Financeiro no computador e no celular](docs/design/finance-review.md).
 
-Em **Novo pedido**, escolha ou cadastre o cliente, descreva o serviço e indique o total e o vencimento do saldo. A entrada é opcional e pode ser informada em reais ou em porcentagem. Os serviços avulsos aparecem na mesma lista. Em pedidos parcelados, os pagamentos pelo Financeiro cobrem primeiro os vencimentos mais antigos.
+Em **Novo pedido**, digite um nome ou uma descrição curta, como “Logotipo da Ana”, e informe o total e o vencimento do saldo. O pedido fica identificado por esse texto, sem precisar de um cliente cadastrado. A entrada é opcional e pode ser informada em reais ou em porcentagem. Os serviços avulsos aparecem na mesma lista. Em pedidos parcelados, os pagamentos pelo Financeiro cobrem primeiro os vencimentos mais antigos.
 
 - **Pedidos** mostra os serviços em andamento de qualquer mês e os finalizados no mês selecionado. Use **Receber** para pagamentos parciais e **Finalizar** para confirmar a quitação e a entrega. Se o cliente já pagou tudo, basta informar a data de conclusão. A finalização bloqueia edições e exclusões.
 - **Entradas** mostra os recebimentos por data, inclusive mensalidades e pagamentos parciais. Cada pagamento entra no caixa uma vez.
@@ -48,7 +48,7 @@ O login continua em `/login` e `/admin`. Marcado **Continuar conectado**, a sess
 
 ## Banco e segurança
 
-A migração do Financeiro está em [20261214194643_finance_orders.sql](supabase/migrations/20261214194643_finance_orders.sql). Aplique somente as atualizações pendentes no banco existente. Preserve a organização e o usuário.
+Para pedidos sem cliente, aplique [finance_order_name](supabase/migrations/20261215004407_finance_order_name.sql) após [finance_orders](supabase/migrations/20261214194643_finance_orders.sql). Aplique somente as atualizações pendentes no banco existente. Preserve a organização e o usuário.
 
 As operações financeiras usam RPCs transacionais com autorização, RLS, locks, chaves idempotentes e validação de cliente/organização. Pagamentos não podem ser substituídos por atualização direta do saldo. Comprovantes e logos usam `mts-private`, caminho por organização e URLs assinadas de 60 segundos. Credenciais administrativas e VAPID privadas ficam no backend. PDFs são gerados no aparelho; o service worker não armazena sessões, respostas privadas ou registros financeiros.
 

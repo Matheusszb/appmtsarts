@@ -21,11 +21,9 @@ import {
 export function ClientForm({
   row,
   onClose,
-  onCreated,
 }: {
   row?: RecordData;
   onClose: () => void;
-  onCreated?: (id: string) => void;
 }) {
   const { save } = useWorkspace();
   const [v, setV] = useState({
@@ -44,13 +42,12 @@ export function ClientForm({
       onClose={onClose}
     >
       <SaveForm
-        silent={!!onCreated}
         onClose={onClose}
         onSave={async () => {
           if (!v.name.trim()) throw new Error("Informe o nome do cliente.");
           if (v.phone.replace(/\D/g, "").length < 10)
             throw new Error("Informe um WhatsApp com DDD.");
-          const id = await save(
+          await save(
             "clients",
             {
               name: v.name.trim(),
@@ -66,7 +63,6 @@ export function ClientForm({
             },
             row?.id,
           );
-          if (!row) onCreated?.(id);
         }}
       >
         <TextField
@@ -312,6 +308,7 @@ export function OneOffForm({
       (a, b) => Number(a.details.installment) - Number(b.details.installment),
     );
   const hasPayments = existing.some((a) => a.paid_cents > 0);
+  const withoutClient = !!row && !row.client_id;
   const [v, setV] = useState({
     client: row?.client_id || clientId || "",
     name: row?.name || "",
@@ -406,20 +403,23 @@ export function OneOffForm({
         }}
       >
         <SelectField
-          label="Cliente"
+          label={withoutClient ? "Cliente (opcional)" : "Cliente"}
           value={v.client}
           onChange={set("client")}
           disabled={hasPayments}
           options={[
-            { value: "", label: "Selecione um cliente" },
+            {
+              value: "",
+              label: withoutClient ? "Sem vínculo" : "Selecione um cliente",
+            },
             ...(data.clients || [])
               .filter((c) => !c.deleted_at || c.id === row?.client_id)
               .map((c) => ({ value: c.id, label: c.name })),
           ]}
-          required
+          required={!withoutClient}
         />
         <TextField
-          label="Serviço"
+          label={withoutClient ? "Nome do pedido" : "Serviço"}
           value={v.name}
           onChange={set("name")}
           required

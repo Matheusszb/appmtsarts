@@ -161,7 +161,6 @@ export function SaveForm({
   label = "Salvar",
   extra,
   hideCancel = false,
-  silent = false,
   className = "",
 }: {
   children: ReactNode;
@@ -170,7 +169,6 @@ export function SaveForm({
   label?: string;
   extra?: ReactNode;
   hideCancel?: boolean;
-  silent?: boolean;
   className?: string;
 }) {
   const [busy, setBusy] = useState(false),
@@ -182,7 +180,7 @@ export function SaveForm({
     setError("");
     try {
       await onSave();
-      if (!silent) toast.success("Salvo.");
+      toast.success("Salvo.");
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível salvar.");

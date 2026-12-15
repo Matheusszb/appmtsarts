@@ -73,7 +73,7 @@ export default function Finance() {
   }
   const placeholder = showingAds
     ? "Buscar plataforma ou campanha"
-    : "Buscar cliente ou serviço";
+    : "Buscar pedido ou cliente";
   const empty = showingOrders ? !visibleOrders.length : !movements.length;
   const filtered = query || day || (showingOrders && filter !== "Todos");
   const incomplete =
@@ -244,7 +244,7 @@ function OrderTable({
     >
       <thead>
         <tr>
-          <th>Serviço / cliente</th>
+          <th>Pedido / cliente</th>
           <th>Total</th>
           <th>Pagamento</th>
           <th>Falta receber</th>
@@ -258,7 +258,7 @@ function OrderTable({
             <tr key={service.id}>
               <td>
                 <strong>{service.name}</strong>
-                <small>{client}</small>
+                {client && <small>{client}</small>}
               </td>
               <td className="b-money" data-label="Total">
                 <strong>{brl(service.amount_cents)}</strong>
@@ -341,10 +341,8 @@ function MovementTable({
               <strong>
                 {ads ? String(p.details.platform || p.name) : p.name}
               </strong>
-              {!ads && (
-                <small>
-                  {clients.get(p.client_id || "") || "Cliente não informado"}
-                </small>
+              {!ads && p.client_id && clients.has(p.client_id) && (
+                <small>{clients.get(p.client_id)}</small>
               )}
             </td>
             <td data-label="Data">{dateLabel(p.due_date)}</td>

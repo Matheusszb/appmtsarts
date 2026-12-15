@@ -245,7 +245,7 @@ describe("PostgreSQL: transações e isolamento", () => {
       `insert into automation_rules(organization_id,name,status,details) values('${org}','TESTE regra','Ativa','{"kind":"Lembrete de vencimento","days":0}')`,
     );
     await db.exec(
-      `insert into accounts_receivable(organization_id,name,status,amount_cents,due_date) values('${org}','TESTE lembrete','Pendente',100,current_date)`,
+      `insert into accounts_receivable(organization_id,name,status,amount_cents,due_date) values('${org}','TESTE lembrete','Pendente',100,(now() at time zone 'America/Sao_Paulo')::date)`,
     );
     await db.exec("reset role");
     const first = await db.query("select private.daily_automation()");

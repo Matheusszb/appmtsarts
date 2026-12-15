@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { live } from "@/lib/billing";
 import { depositCents, paymentPercent, type Order } from "@/lib/finance";
 import { brl, toCents, today } from "@/lib/utils";
 import { db } from "@/lib/supabase";
 import { Input } from "@/components/ui/input";
-import { ClientForm } from "./forms";
 import { FormField, Modal, SaveForm, SelectField, TextField } from "./ui";
 
 export type FinanceAction =
@@ -54,15 +52,13 @@ export function FinanceForm({
   onClose: () => void;
   onSaved: (date: string) => void;
 }) {
-  const { membership, data, refresh } = useWorkspace();
+  const { membership, refresh } = useWorkspace();
   const { kind } = action;
   const order = "order" in action ? action.order : undefined;
   const ad = kind === "ad",
     create = kind === "create",
     finish = kind === "finish";
   const [request] = useState(() => crypto.randomUUID());
-  const [client, setClient] = useState(""),
-    [adding, setAdding] = useState(false);
   const [name, setName] = useState(""),
     [total, setTotal] = useState("");
   const [unit, setUnit] = useState("R$"),
@@ -72,7 +68,6 @@ export function FinanceForm({
   const [date, setDate] = useState(today),
     [due, setDue] = useState(today);
   const [method, setMethod] = useState("Pix");
-  const clients = live(data.clients);
   const settled = finish && order?.balance === 0;
   function amounts() {
     const price = create ? toCents(total) : (order?.service.amount_cents ?? 0);
@@ -88,7 +83,7 @@ export function FinanceForm({
     /* SaveForm displays validation on submit. */
   }
   const description = order
-    ? order.service.name + " · " + order.client
+    ? [order.service.name, order.client].filter(Boolean).join(" · ")
     : ad
       ? "Registre cada valor colocado em anúncios na data do gasto."
       : "O pedido também vai para Cobranças avulsas.";
@@ -111,11 +106,11 @@ export function FinanceForm({
             throw new Error("Conecte o Supabase e entre na sua conta.");
           if (!order && !name.trim())
             throw new Error(
-              ad ? "Informe a plataforma." : "Informe o serviço.",
+              ad ? "Informe a plataforma." : "Informe o nome do pedido.",
             );
           const { price, amount } = amounts();
           if (create && price <= 0)
-            throw new Error("Informe um valor positivo para o serviço.");
+            throw new Error("Informe um valor positivo para o pedido.");
           if (amount === 0 && !settled && !create)
             throw new Error("Informe um valor de pelo menos R$ 0,01.");
           if (finish && amount !== order?.balance)
@@ -133,9 +128,7 @@ export function FinanceForm({
               ...(order
                 ? { order_id: order.service.id, expected_paid: order.paid }
                 : { name: name.trim() }),
-              ...(create
-                ? { total_cents: price, client_id: client, due_date: due }
-                : {}),
+              ...(create ? { total_cents: price, due_date: due } : {}),
             },
           });
           if (error)
@@ -150,23 +143,22 @@ export function FinanceForm({
       >
         {create && (
           <>
-            <SelectField
-              label="Cliente"
-              required
-              value={client}
-              onChange={(v) => (v === "add" ? setAdding(true) : setClient(v))}
-              options={[
-                { value: "", label: "Selecione um cliente" },
-                { value: "add", label: "+ Novo cliente" },
-                ...clients.map((c) => ({ value: c.id, label: c.name })),
-              ]}
-            />
-            <TextField
-              label="Serviço"
-              value={name}
-              onChange={setName}
-              required
-            />
+            <div className="b-span">
+              <FormField label="Nome do pedido">
+                {(id) => (
+                  <Input
+                    id={id}
+                    placeholder="Ex. Logotipo da Ana"
+                    value={name}
+                    maxLength={250}
+                    pattern=".*\S.*"
+                    title="Informe o nome do pedido."
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                )}
+              </FormField>
+            </div>
             <Money label="Valor total (R$)" value={total} change={setTotal} />
             <TextField
               type="date"
@@ -292,9 +284,6 @@ export function FinanceForm({
           </p>
         )}
       </SaveForm>
-      {adding && (
-        <ClientForm onClose={() => setAdding(false)} onCreated={setClient} />
-      )}
     </Modal>
   );
 }
